@@ -1,0 +1,16 @@
+# VacaBot — список каналов для прослушивания
+# Один канал на строку: @username или https://t.me/username или invite-ссылка
+# Строки начинающиеся с # — комментарии и игнорируются
+
+# IT / Разработка
+@python_jobs_ru
+@backend_jobs
+@jobinit
+@java_jobs_ru
+
+# Удалёнка
+@remote_jobs_ru
+
+# Другие сферы
+@marketing_jobs
+@design_vacancy
