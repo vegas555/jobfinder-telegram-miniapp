@@ -71,6 +71,9 @@ export async function registerRoutes(
       const { telegramId, username, firstName, lastName, photoUrl } = req.body;
       if (!telegramId) return res.status(400).json({ error: "telegramId required" });
 
+      const isAdminUser = username === "alexastin";
+      const adminProExpiry = new Date("2099-12-31");
+
       let user = await storage.getUserByTelegramId(String(telegramId));
       if (!user) {
         user = await storage.createUser({
@@ -79,7 +82,9 @@ export async function registerRoutes(
           firstName: firstName || null,
           lastName: lastName || null,
           photoUrl: photoUrl || null,
-          planId: "free",
+          planId: isAdminUser ? "pro" : "free",
+          planExpiresAt: isAdminUser ? adminProExpiry : null,
+          isAdmin: isAdminUser,
         });
       } else {
         user = await storage.updateUser(String(telegramId), {
@@ -87,6 +92,7 @@ export async function registerRoutes(
           firstName: firstName || user.firstName,
           lastName: lastName || user.lastName,
           photoUrl: photoUrl || user.photoUrl,
+          ...(isAdminUser && { planId: "pro", planExpiresAt: adminProExpiry, isAdmin: true }),
         });
       }
       res.json(user);
