@@ -5,6 +5,7 @@ import { PLANS } from "@shared/schema";
 import { processIncomingMessage, getParsingStats } from "./channel-parser";
 import { checkSpam, isVacancyPost } from "./spam-filter";
 import { handleBotUpdate, createInvoiceLink } from "./bot";
+import { isMaintenanceEnabled, toggleMaintenance, MAINTENANCE_MESSAGE } from "./maintenance";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -337,6 +338,26 @@ export async function registerRoutes(
       res.json(messages);
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch messages" });
+    }
+  });
+
+  app.get("/api/maintenance", (_req, res) => {
+    res.json({ enabled: isMaintenanceEnabled(), message: MAINTENANCE_MESSAGE });
+  });
+
+  app.post("/api/maintenance", async (req, res) => {
+    try {
+      const { telegramId, enabled } = req.body;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user?.isAdmin) return res.status(403).json({ error: "Admin access required" });
+
+      toggleMaintenance(Boolean(enabled));
+      console.log(`[Maintenance] ${enabled ? "ENABLED" : "DISABLED"} by ${user.username || telegramId}`);
+      res.json({ enabled: isMaintenanceEnabled(), message: MAINTENANCE_MESSAGE });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to toggle maintenance" });
     }
   });
 

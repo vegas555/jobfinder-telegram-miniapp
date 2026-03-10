@@ -1,5 +1,6 @@
 import { storage } from "./storage";
 import { PLANS } from "@shared/schema";
+import { isMaintenanceEnabled, MAINTENANCE_MESSAGE } from "./maintenance";
 import type { Vacancy } from "@shared/schema";
 
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
@@ -391,6 +392,14 @@ export async function handleBotUpdate(update: any): Promise<void> {
 
     const chatId: number = msg.chat.id;
     const userId: number = msg.from?.id;
+
+    if (isMaintenanceEnabled() && !msg.successful_payment) {
+      const user = await storage.getUserByTelegramId(String(userId)).catch(() => null);
+      if (!user?.isAdmin) {
+        await sendMessage(chatId, `🔧 ${MAINTENANCE_MESSAGE}`);
+        return;
+      }
+    }
     const firstName: string = msg.from?.first_name || "Пользователь";
 
     if (msg.successful_payment) {

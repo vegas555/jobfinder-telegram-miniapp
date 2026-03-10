@@ -150,6 +150,15 @@ Full Telegram Bot functionality integrated:
 3. `pre_checkout_query` → answerPreCheckoutQuery (ok: true)
 4. `successful_payment` → updateSubscriptionStatus + updateUser plan
 
+## Maintenance Mode
+
+- `server/maintenance.ts`: in-memory toggle with `isMaintenanceEnabled()`, `toggleMaintenance()`, `MAINTENANCE_MESSAGE`
+- `GET /api/maintenance` → public endpoint returning `{ enabled, message }`
+- `POST /api/maintenance` → admin-only toggle (verifies `isAdmin` in DB by telegramId)
+- Bot (`server/bot.ts`): checks maintenance before processing commands; sends 🔧 message to non-admins; admins bypass
+- Frontend (`client/src/App.tsx`): full-screen `MaintenanceOverlay` shown to non-admin users (polls every 30s); admins see the app normally
+- Admin panel (`client/src/pages/Profile.tsx`): amber-bordered "Панель администратора" section with a Switch toggle; visible only to `isAdmin=true` users
+
 ## Setup for Production
 
 1. Create a bot via @BotFather
