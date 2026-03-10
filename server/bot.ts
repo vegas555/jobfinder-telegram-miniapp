@@ -1,0 +1,432 @@
+import { storage } from "./storage";
+import { PLANS } from "@shared/schema";
+import type { Vacancy } from "@shared/schema";
+
+const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+const API_BASE = `https://api.telegram.org/bot${BOT_TOKEN}`;
+
+function getAppUrl(): string {
+  const domain = process.env.REPLIT_DOMAINS || "localhost:5000";
+  return `https://${domain}`;
+}
+
+async function telegramApi(method: string, params: Record<string, any> = {}): Promise<any> {
+  if (!BOT_TOKEN) {
+    console.warn("[Bot] TELEGRAM_BOT_TOKEN not set, skipping API call:", method);
+    return { ok: false, description: "No token" };
+  }
+  try {
+    const response = await fetch(`${API_BASE}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    });
+    const data = await response.json();
+    if (!data.ok) {
+      console.error(`[Bot] Telegram API error (${method}):`, data.description);
+    }
+    return data;
+  } catch (e) {
+    console.error(`[Bot] Network error on ${method}:`, e);
+    return { ok: false };
+  }
+}
+
+export async function setupWebhook(): Promise<void> {
+  const domain = process.env.REPLIT_DOMAINS;
+  if (!domain || !BOT_TOKEN) {
+    console.log("[Bot] Webhook setup skipped (no domain or token)");
+    return;
+  }
+  const webhookUrl = `https://${domain}/api/webhook/telegram`;
+  const result = await telegramApi("setWebhook", {
+    url: webhookUrl,
+    allowed_updates: ["message", "callback_query", "pre_checkout_query", "channel_post"],
+    drop_pending_updates: false,
+  });
+  if (result.ok) {
+    console.log(`[Bot] ✓ Webhook registered: ${webhookUrl}`);
+  } else {
+    console.error(`[Bot] Webhook setup failed: ${result.description}`);
+  }
+
+  await telegramApi("setMyCommands", {
+    commands: [
+      { command: "start", description: "Открыть главное меню" },
+      { command: "vacancies", description: "Последние вакансии" },
+      { command: "plans", description: "Тарифы и подписки" },
+      { command: "profile", description: "Мой профиль" },
+      { command: "help", description: "Справка" },
+    ],
+  });
+
+  await telegramApi("setChatMenuButton", {
+    menu_button: {
+      type: "web_app",
+      text: "🔍 VacaBot",
+      web_app: { url: getAppUrl() },
+    },
+  });
+
+  console.log("[Bot] ✓ Commands and menu button set");
+}
+
+async function sendMessage(
+  chatId: string | number,
+  text: string,
+  extra: Record<string, any> = {}
+): Promise<any> {
+  return telegramApi("sendMessage", {
+    chat_id: chatId,
+    text,
+    parse_mode: "HTML",
+    ...extra,
+  });
+}
+
+export async function createInvoiceLink(planId: string, subscriptionId: number): Promise<string | null> {
+  const plan = PLANS[planId as keyof typeof PLANS];
+  if (!plan || plan.id === "free") return null;
+
+  const result = await telegramApi("createInvoiceLink", {
+    title: `VacaBot — ${plan.name}`,
+    description: `Подписка на тариф «${plan.name}» (${plan.period})`,
+    payload: `sub_${subscriptionId}_${planId}`,
+    currency: "XTR",
+    prices: [{ label: plan.name, amount: (plan as any).stars }],
+  });
+
+  return result.ok ? result.result : null;
+}
+
+function miniAppButton(text: string, path = "") {
+  return {
+    inline_keyboard: [[
+      {
+        text,
+        web_app: { url: `${getAppUrl()}${path}` },
+      }
+    ]]
+  };
+}
+
+function inlineButtons(rows: Array<Array<{ text: string; callback_data?: string; url?: string; web_app?: any }>>) {
+  return { inline_keyboard: rows };
+}
+
+function formatVacancy(v: Vacancy): string {
+  const salary = v.salary ? `\n💰 <b>Зарплата:</b> ${v.salary}` : "";
+  const location = `\n📍 <b>Локация:</b> ${v.location}${v.isRemote ? " (удалённо)" : ""}`;
+  const exp = `\n⏱ <b>Опыт:</b> ${v.experience}`;
+  return `<b>${v.title}</b>\n🏢 ${v.company}${salary}${location}${exp}`;
+}
+
+async function handleStartCommand(chatId: number, userId: number, firstName: string, args?: string): Promise<void> {
+  if (args?.startsWith("vacancy_")) {
+    const vacancyId = parseInt(args.replace("vacancy_", ""));
+    if (!isNaN(vacancyId)) {
+      await sendMessage(chatId, "🔍 Открываю вакансию...", {
+        reply_markup: miniAppButton("Открыть вакансию", `/vacancy/${vacancyId}`),
+      });
+      return;
+    }
+  }
+
+  const user = await storage.getUserByTelegramId(String(userId));
+  const planName = user?.planId && user.planId !== "free"
+    ? PLANS[user.planId as keyof typeof PLANS]?.name || "Бесплатный"
+    : "Бесплатный";
+
+  const text = `👋 Привет, <b>${firstName}</b>!
+
+🤖 <b>VacaBot</b> — умный поиск вакансий в Telegram.
+
+Я собираю актуальные вакансии из тематических каналов, фильтрую спам и предоставляю лучшие предложения.
+
+📋 <b>Ваш тариф:</b> ${planName}
+
+🔹 <b>Что умею:</b>
+• Поиск и фильтрация вакансий по категориям
+• Контакты работодателей (на платных тарифах)
+• Сохранение понравившихся вакансий
+• Уведомления о новых вакансиях (Pro)
+
+Нажмите кнопку ниже, чтобы открыть приложение 👇`;
+
+  await sendMessage(chatId, text, {
+    reply_markup: miniAppButton("🔍 Открыть VacaBot"),
+  });
+}
+
+async function handleHelpCommand(chatId: number): Promise<void> {
+  const text = `📖 <b>Команды VacaBot:</b>
+
+/start — Открыть главное меню
+/vacancies — Последние вакансии
+/plans — Тарифы и подписки  
+/profile — Мой профиль и тариф
+/help — Эта справка
+
+<b>Тарифы:</b>
+⚪ <b>Бесплатный</b> — 3 вакансии в день
+🔵 <b>Базовый</b> — 250 ⭐ в неделю, безлимит + контакты
+🟣 <b>Про</b> — 800 ⭐ в месяц, всё включено + уведомления
+
+💡 Для полного функционала откройте Mini App:`;
+
+  await sendMessage(chatId, text, {
+    reply_markup: miniAppButton("🚀 Открыть приложение"),
+  });
+}
+
+async function handleVacanciesCommand(chatId: number, userId: number): Promise<void> {
+  const vacancies = await storage.getVacancies({ limit: 5 });
+  const user = await storage.getUserByTelegramId(String(userId));
+  const hasPaid = user && (user.planId === "basic" || user.planId === "pro") &&
+    user.planExpiresAt && new Date(user.planExpiresAt) > new Date();
+
+  if (!vacancies.length) {
+    await sendMessage(chatId, "😕 Вакансии пока не найдены. Попробуйте позже.");
+    return;
+  }
+
+  await sendMessage(chatId, `📋 <b>Последние вакансии (${vacancies.length}):</b>\n\nДля просмотра полного списка откройте приложение 👇`, {
+    reply_markup: miniAppButton("📋 Все вакансии", "/vacancies"),
+  });
+
+  for (const v of vacancies) {
+    const text = formatVacancy(v);
+    const buttons: Array<Array<any>> = [[
+      { text: "📄 Подробнее", web_app: { url: `${getAppUrl()}/vacancy/${v.id}` } }
+    ]];
+
+    if (!hasPaid && (v.contactEmail || v.contactTelegram)) {
+      buttons.push([{ text: "🔒 Контакты доступны на платном тарифе", callback_data: "upsell_contacts" }]);
+    }
+
+    await sendMessage(chatId, text, { reply_markup: inlineButtons(buttons) });
+  }
+}
+
+async function handlePlansCommand(chatId: number, userId: number): Promise<void> {
+  const user = await storage.getUserByTelegramId(String(userId));
+  const currentPlan = user?.planId || "free";
+  const isExpired = user?.planExpiresAt ? new Date(user.planExpiresAt) < new Date() : true;
+  const currentPlanName = currentPlan !== "free" && !isExpired
+    ? PLANS[currentPlan as keyof typeof PLANS]?.name
+    : "Бесплатный";
+
+  const text = `⭐ <b>Тарифы VacaBot</b>
+
+Ваш тариф: <b>${currentPlanName}</b>
+
+⚪ <b>Бесплатный</b> — 0 Stars
+  • 3 вакансии в день
+  • Без контактных данных
+
+🔵 <b>Базовый</b> — 250 ⭐ в неделю
+  • Безлимитный просмотр
+  • Контакты работодателей
+  • Расширенный поиск
+
+🟣 <b>Про</b> — 800 ⭐ в месяц
+  • Всё из Базового
+  • Уведомления о новых вакансиях
+  • Сохранение вакансий
+  • Приоритетная поддержка
+
+Оформить подписку можно в приложении 👇`;
+
+  await sendMessage(chatId, text, {
+    reply_markup: miniAppButton("💳 Выбрать тариф", "/plans"),
+  });
+}
+
+async function handleProfileCommand(chatId: number, userId: number, firstName: string): Promise<void> {
+  const user = await storage.getUserByTelegramId(String(userId));
+
+  if (!user) {
+    await sendMessage(chatId, "❌ Профиль не найден. Откройте приложение для регистрации.", {
+      reply_markup: miniAppButton("📱 Открыть VacaBot"),
+    });
+    return;
+  }
+
+  const planId = user.planId || "free";
+  const isExpired = user.planExpiresAt ? new Date(user.planExpiresAt) < new Date() : true;
+  const hasActivePlan = planId !== "free" && !isExpired;
+  const planName = hasActivePlan
+    ? PLANS[planId as keyof typeof PLANS]?.name || "Бесплатный"
+    : "Бесплатный";
+
+  const expiryText = hasActivePlan && user.planExpiresAt
+    ? `\n📅 Активен до: <b>${new Date(user.planExpiresAt).toLocaleDateString("ru-RU")}</b>`
+    : "";
+
+  const adminBadge = user.isAdmin ? "\n👑 <b>Администратор</b>" : "";
+
+  const text = `👤 <b>Ваш профиль</b>
+
+🆔 ID: <code>${user.telegramId}</code>
+📛 Имя: <b>${user.firstName || firstName} ${user.lastName || ""}</b>
+${user.username ? `🔗 Username: @${user.username}` : ""}
+📦 Тариф: <b>${planName}</b>${expiryText}${adminBadge}
+
+💎 Stars потрачено: <b>${user.starsSpent || 0}</b>`;
+
+  await sendMessage(chatId, text.trim(), {
+    reply_markup: miniAppButton("👤 Открыть профиль", "/profile"),
+  });
+}
+
+async function handlePreCheckoutQuery(queryId: string): Promise<void> {
+  await telegramApi("answerPreCheckoutQuery", {
+    pre_checkout_query_id: queryId,
+    ok: true,
+  });
+  console.log(`[Bot] Pre-checkout approved: ${queryId}`);
+}
+
+async function handleSuccessfulPayment(
+  chatId: number,
+  userId: number,
+  payment: any
+): Promise<void> {
+  const payload: string = payment.invoice_payload || "";
+  const match = payload.match(/^sub_(\d+)_(\w+)$/);
+
+  if (!match) {
+    console.error("[Bot] Unknown payment payload:", payload);
+    return;
+  }
+
+  const [, subscriptionId, planId] = match;
+  const plan = PLANS[planId as keyof typeof PLANS];
+  if (!plan || plan.id === "free") return;
+
+  const durationDays = (plan as any).durationDays || 30;
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + durationDays);
+
+  try {
+    await storage.updateSubscriptionStatus(parseInt(subscriptionId), "paid", payment.telegram_payment_charge_id);
+    await storage.updateUser(String(userId), {
+      planId,
+      planExpiresAt: expiresAt,
+      starsSpent: (await storage.getUserByTelegramId(String(userId)))!.starsSpent! + payment.total_amount,
+    });
+
+    const planName = plan.name;
+    const expDate = expiresAt.toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
+
+    await sendMessage(chatId,
+      `🎉 <b>Подписка оформлена!</b>\n\n` +
+      `✅ Тариф <b>${planName}</b> активирован\n` +
+      `📅 Активен до <b>${expDate}</b>\n` +
+      `⭐ Оплачено: <b>${payment.total_amount} Stars</b>\n\n` +
+      `Спасибо, что выбрали VacaBot! 🚀`, {
+        reply_markup: miniAppButton("📱 Открыть приложение"),
+      }
+    );
+
+    console.log(`[Bot] ✓ Payment confirmed for user ${userId}, plan ${planId}`);
+  } catch (e) {
+    console.error("[Bot] Payment confirmation error:", e);
+    await sendMessage(chatId, "⚠️ Оплата получена, но произошла ошибка при активации. Напишите в поддержку.");
+  }
+}
+
+async function handleCallbackQuery(queryId: string, chatId: number, data: string): Promise<void> {
+  if (data === "upsell_contacts") {
+    await telegramApi("answerCallbackQuery", {
+      callback_query_id: queryId,
+      text: "Контакты доступны на тарифах Базовый и Про 🔒",
+      show_alert: true,
+    });
+  } else {
+    await telegramApi("answerCallbackQuery", { callback_query_id: queryId });
+  }
+}
+
+export async function notifyProUsers(vacancy: Vacancy): Promise<void> {
+  try {
+    const proUsers = await storage.getProUsers();
+    if (!proUsers.length) return;
+
+    const text = `🆕 <b>Новая вакансия!</b>\n\n${formatVacancy(vacancy)}`;
+
+    for (const user of proUsers) {
+      try {
+        await sendMessage(user.telegramId, text, {
+          reply_markup: inlineButtons([[
+            { text: "📄 Открыть вакансию", web_app: { url: `${getAppUrl()}/vacancy/${vacancy.id}` } }
+          ]]),
+        });
+      } catch (e) {
+        console.warn(`[Bot] Could not notify user ${user.telegramId}:`, e);
+      }
+    }
+
+    console.log(`[Bot] Notified ${proUsers.length} Pro users about vacancy #${vacancy.id}`);
+  } catch (e) {
+    console.error("[Bot] notifyProUsers error:", e);
+  }
+}
+
+export async function handleBotUpdate(update: any): Promise<void> {
+  try {
+    if (update.pre_checkout_query) {
+      await handlePreCheckoutQuery(update.pre_checkout_query.id);
+      return;
+    }
+
+    if (update.callback_query) {
+      const q = update.callback_query;
+      await handleCallbackQuery(q.id, q.message?.chat?.id, q.data || "");
+      return;
+    }
+
+    const msg = update.message;
+    if (!msg) return;
+
+    const chatId: number = msg.chat.id;
+    const userId: number = msg.from?.id;
+    const firstName: string = msg.from?.first_name || "Пользователь";
+
+    if (msg.successful_payment) {
+      await handleSuccessfulPayment(chatId, userId, msg.successful_payment);
+      return;
+    }
+
+    const text: string = msg.text || "";
+    if (!text.startsWith("/")) return;
+
+    const parts = text.split(" ");
+    const command = parts[0].split("@")[0].toLowerCase();
+    const args = parts.slice(1).join(" ").trim();
+
+    switch (command) {
+      case "/start":
+        await handleStartCommand(chatId, userId, firstName, args || undefined);
+        break;
+      case "/help":
+        await handleHelpCommand(chatId);
+        break;
+      case "/vacancies":
+        await handleVacanciesCommand(chatId, userId);
+        break;
+      case "/plans":
+        await handlePlansCommand(chatId, userId);
+        break;
+      case "/profile":
+        await handleProfileCommand(chatId, userId, firstName);
+        break;
+      default:
+        await sendMessage(chatId, "❓ Неизвестная команда. Используйте /help для списка команд.", {
+          reply_markup: miniAppButton("📱 Открыть VacaBot"),
+        });
+    }
+  } catch (e) {
+    console.error("[Bot] handleBotUpdate error:", e);
+  }
+}

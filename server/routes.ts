@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { PLANS } from "@shared/schema";
 import { processIncomingMessage, getParsingStats } from "./channel-parser";
 import { checkSpam, isVacancyPost } from "./spam-filter";
+import { handleBotUpdate, createInvoiceLink } from "./bot";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -122,14 +123,16 @@ export async function registerRoutes(
         expiresAt,
       });
 
+      const invoiceUrl = await createInvoiceLink(planId, sub.id);
+
       res.json({
         subscriptionId: sub.id,
         planId,
         planName: plan.name,
         starsAmount: plan.stars,
+        invoiceUrl,
         title: `VacaBot — ${plan.name}`,
         description: `Подписка на план "${plan.name}" (${plan.period})`,
-        payload: JSON.stringify({ subscriptionId: sub.id, planId }),
       });
     } catch (e) {
       console.error(e);
@@ -282,15 +285,16 @@ export async function registerRoutes(
   });
 
   app.post("/api/webhook/telegram", async (req, res) => {
-    try {
-      const update = req.body;
+    res.json({ ok: true });
 
+    const update = req.body;
+    try {
       if (update.channel_post) {
         const post = update.channel_post;
         const chat = post.chat;
         const text = post.text || post.caption || "";
 
-        if (text && (chat.type === "channel")) {
+        if (text && chat.type === "channel") {
           const result = await processIncomingMessage(
             String(chat.id),
             chat.title || "Unknown Channel",
@@ -300,12 +304,12 @@ export async function registerRoutes(
           );
           console.log(`[Parser] Channel ${chat.title}: ${result.isSpam ? "SPAM" : result.created ? "NEW VACANCY" : "SKIPPED"} — ${result.reason || ""}`);
         }
+        return;
       }
 
-      res.json({ ok: true });
+      await handleBotUpdate(update);
     } catch (e) {
       console.error("[Webhook error]", e);
-      res.json({ ok: true });
     }
   });
 

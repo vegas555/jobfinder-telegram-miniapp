@@ -67,8 +67,15 @@ export function checkSpam(text: string): SpamCheckResult {
     }
   }
 
-  const emojiRegex = /[\u{1F600}-\u{1F64F}\u{1F300}-\u{1F5FF}\u{1F680}-\u{1F6FF}\u{1F1E0}-\u{1F1FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu;
-  const emojis = text.match(emojiRegex) || [];
+  const emojis = Array.from(text).filter(ch => {
+    const cp = ch.codePointAt(0) || 0;
+    return (cp >= 0x1F600 && cp <= 0x1F64F) ||
+           (cp >= 0x1F300 && cp <= 0x1F5FF) ||
+           (cp >= 0x1F680 && cp <= 0x1F6FF) ||
+           (cp >= 0x1F1E0 && cp <= 0x1F1FF) ||
+           (cp >= 0x2600 && cp <= 0x26FF) ||
+           (cp >= 0x2700 && cp <= 0x27BF);
+  });
   const emojiRatio = emojis.length / text.length;
   if (emojiRatio > EXCESSIVE_EMOJI_THRESHOLD && emojis.length > 10) {
     return { isSpam: true, reason: `Слишком много эмодзи: ${emojis.length}`, confidence: 0.7 };

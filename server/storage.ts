@@ -18,6 +18,7 @@ export interface IStorage {
   getUserByTelegramId(telegramId: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
   updateUser(telegramId: string, data: Partial<InsertUser>): Promise<User>;
+  getProUsers(): Promise<User[]>;
 
   getVacancies(filters?: { category?: string; search?: string; isRemote?: boolean; limit?: number; offset?: number }): Promise<Vacancy[]>;
   getVacancyById(id: number): Promise<Vacancy | undefined>;
@@ -65,6 +66,18 @@ export class DatabaseStorage implements IStorage {
   async updateUser(telegramId: string, data: Partial<InsertUser>): Promise<User> {
     const [updated] = await db.update(users).set(data).where(eq(users.telegramId, telegramId)).returning();
     return updated;
+  }
+
+  async getProUsers(): Promise<User[]> {
+    return db
+      .select()
+      .from(users)
+      .where(
+        and(
+          eq(users.planId, "pro"),
+          sql`${users.planExpiresAt} > NOW()`
+        )
+      );
   }
 
   async getVacancies(filters?: { category?: string; search?: string; isRemote?: boolean; limit?: number; offset?: number }): Promise<Vacancy[]> {

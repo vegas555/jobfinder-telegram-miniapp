@@ -1,5 +1,6 @@
 import { storage } from "./storage";
 import { checkSpam, isVacancyPost, extractVacancyData, detectCategory } from "./spam-filter";
+import { notifyProUsers } from "./bot";
 import type { InsertVacancy, Channel } from "@shared/schema";
 
 export interface ParseResult {
@@ -99,6 +100,8 @@ export async function parseChannelMessage(
 
   await storage.incrementChannelParsedCount(channelId);
   await storage.updateChannelLastMessageId(channelId, messageId);
+
+  notifyProUsers(vacancy).catch(e => console.error("[Parser] notifyProUsers error:", e));
 
   return { created: true, isSpam: false };
 }

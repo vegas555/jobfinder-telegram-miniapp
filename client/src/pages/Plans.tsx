@@ -39,16 +39,17 @@ export default function Plans() {
 
       setProcessingPlanId(planId);
 
-      const invoiceData = await apiRequest("POST", "/api/subscriptions/create-invoice", {
+      const invoiceRes = await apiRequest("POST", "/api/subscriptions/create-invoice", {
         userId: dbUser.id,
         planId,
       });
+      const invoiceData = await invoiceRes.json();
 
-      if (tg) {
+      if (tg && invoiceData.invoiceUrl) {
         return new Promise<void>((resolve, reject) => {
           tg.openInvoice(
-            `https://t.me/VacaBot?start=pay_${invoiceData.subscriptionId}_${planId}`,
-            async (status) => {
+            invoiceData.invoiceUrl,
+            async (status: string) => {
               if (status === "paid") {
                 try {
                   await apiRequest("POST", "/api/subscriptions/confirm", {

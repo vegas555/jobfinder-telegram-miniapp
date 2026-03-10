@@ -119,6 +119,37 @@ Admin users have:
 - Admin rights for future admin panel features
 - Telegram ID: `alexastin_admin`
 
+## Bot Integration (server/bot.ts)
+
+Full Telegram Bot functionality integrated:
+
+### Commands
+- `/start` — Welcome message with Mini App button; supports deep-link `/start vacancy_ID`
+- `/help` — List of all commands and plan descriptions
+- `/vacancies` — Last 5 vacancies with inline "Open vacancy" buttons
+- `/plans` — Plan descriptions with Mini App link for payment
+- `/profile` — User's current plan, expiry, Stars spent
+
+### Payments (Telegram Stars)
+- `createInvoiceLink(planId, subscriptionId)` — Creates a real Telegram invoice using Bot API (`createInvoiceLink` with `currency: "XTR"`)
+- `pre_checkout_query` — Auto-approved within 10 seconds
+- `successful_payment` — Automatically updates user plan in database, sends confirmation message
+
+### Notifications
+- `notifyProUsers(vacancy)` — Sent to all active Pro users when a new vacancy is parsed from a channel
+- Called automatically from `channel-parser.ts` after each successful vacancy creation
+
+### Bot Setup (auto on server start)
+- `setWebhook` → `/api/webhook/telegram`
+- `setMyCommands` → 5 commands visible in Telegram
+- `setChatMenuButton` → "🔍 VacaBot" button opens the Mini App directly
+
+### Webhook Flow
+1. `channel_post` → channel-parser → spam filter → save vacancy → notify Pro users
+2. `message` → handleBotUpdate → route by command
+3. `pre_checkout_query` → answerPreCheckoutQuery (ok: true)
+4. `successful_payment` → updateSubscriptionStatus + updateUser plan
+
 ## Setup for Production
 
 1. Create a bot via @BotFather

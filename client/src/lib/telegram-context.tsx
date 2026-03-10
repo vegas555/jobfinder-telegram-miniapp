@@ -3,8 +3,16 @@ import { useTelegram, DEMO_USER } from "@/hooks/use-telegram";
 import { apiRequest } from "@/lib/queryClient";
 import type { User } from "@shared/schema";
 
+interface TelegramUser {
+  id: number;
+  first_name: string;
+  last_name?: string;
+  username?: string;
+  photo_url?: string;
+}
+
 interface TelegramContextType {
-  tgUser: typeof DEMO_USER | null;
+  tgUser: TelegramUser | null;
   dbUser: User | null;
   isLoading: boolean;
   refreshUser: () => Promise<void>;
@@ -26,13 +34,14 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
 
   const refreshUser = async () => {
     try {
-      const user = await apiRequest("POST", "/api/auth/telegram", {
+      const res = await apiRequest("POST", "/api/auth/telegram", {
         telegramId: effectiveUser.id,
         username: effectiveUser.username,
         firstName: effectiveUser.first_name,
-        lastName: effectiveUser.last_name,
+        lastName: (effectiveUser as any).last_name,
         photoUrl: (effectiveUser as any).photo_url,
       });
+      const user: User = await res.json();
       setDbUser(user);
     } catch (e) {
       console.error("Failed to auth user", e);
