@@ -142,10 +142,22 @@ export default function Profile() {
     },
   });
 
+  const parseServerError = (err: Error): string => {
+    try {
+      const body = err.message.replace(/^\d+:\s*/, "");
+      const parsed = JSON.parse(body);
+      return parsed.error ?? err.message;
+    } catch {
+      return err.message;
+    }
+  };
+
   const deleteChannel = useMutation({
     mutationFn: async (channelId: string) => {
-      const res = await apiRequest("DELETE", `/api/pyrogram/channels/${channelId}`, {
-        telegramId: String(telegramId),
+      const encoded = encodeURIComponent(channelId);
+      const tid = String(telegramId ?? "");
+      const res = await apiRequest("DELETE", `/api/pyrogram/channels/${encoded}?telegramId=${tid}`, {
+        telegramId: tid,
       });
       return res.json();
     },
@@ -153,15 +165,16 @@ export default function Profile() {
       queryClient.invalidateQueries({ queryKey: ["/api/pyrogram/status"] });
       toast({ title: "Канал удалён", duration: 2000 });
     },
-    onError: () => {
-      toast({ title: "Ошибка удаления", variant: "destructive" });
+    onError: (err: Error) => {
+      toast({ title: "Ошибка удаления", description: parseServerError(err), variant: "destructive" });
     },
   });
 
   const toggleChannel = useMutation({
     mutationFn: async ({ channelId, isActive }: { channelId: string; isActive: boolean }) => {
-      const res = await apiRequest("PATCH", `/api/pyrogram/channels/${channelId}`, {
-        telegramId: String(telegramId),
+      const encoded = encodeURIComponent(channelId);
+      const res = await apiRequest("PATCH", `/api/pyrogram/channels/${encoded}`, {
+        telegramId: String(telegramId ?? ""),
         isActive,
       });
       return res.json();
@@ -169,8 +182,8 @@ export default function Profile() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/pyrogram/status"] });
     },
-    onError: () => {
-      toast({ title: "Ошибка", variant: "destructive" });
+    onError: (err: Error) => {
+      toast({ title: "Не удалось изменить статус", description: parseServerError(err), variant: "destructive" });
     },
   });
 

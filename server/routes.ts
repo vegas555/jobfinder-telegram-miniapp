@@ -474,16 +474,18 @@ export async function registerRoutes(
 
   app.delete("/api/pyrogram/channels/:channelId", async (req, res) => {
     try {
-      const { telegramId } = req.body;
+      const telegramId = req.body?.telegramId ?? req.query?.telegramId;
       if (!telegramId) return res.status(400).json({ error: "telegramId required" });
 
       const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      if (!user?.isAdmin) return res.status(403).json({ error: "Нет прав администратора" });
 
-      await storage.deleteChannel(req.params.channelId);
+      const channelId = decodeURIComponent(req.params.channelId);
+      await storage.deleteChannel(channelId);
       res.json({ ok: true });
     } catch (e) {
-      res.status(500).json({ error: "Failed to delete channel" });
+      console.error("[API] Delete channel error:", e);
+      res.status(500).json({ error: "Не удалось удалить канал" });
     }
   });
 
@@ -493,12 +495,17 @@ export async function registerRoutes(
       if (!telegramId) return res.status(400).json({ error: "telegramId required" });
 
       const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      if (!user?.isAdmin) return res.status(403).json({ error: "Нет прав администратора" });
 
-      const updated = await storage.updateChannel(req.params.channelId, { isActive: Boolean(isActive) });
-      res.json(updated);
+      const channelId = decodeURIComponent(req.params.channelId);
+      const result = await storage.updateChannel(channelId, { isActive: Boolean(isActive) });
+      if (!result) {
+        return res.status(404).json({ error: `Канал не найден: ${channelId}` });
+      }
+      res.json(result);
     } catch (e) {
-      res.status(500).json({ error: "Failed to update channel" });
+      console.error("[API] Toggle channel error:", e);
+      res.status(500).json({ error: "Не удалось изменить статус канала" });
     }
   });
 
