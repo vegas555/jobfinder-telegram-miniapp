@@ -6,12 +6,14 @@ import { processIncomingMessage, getParsingStats } from "./channel-parser";
 import { checkSpam, isVacancyPost } from "./spam-filter";
 import { handleBotUpdate, createInvoiceLink } from "./bot";
 import { isMaintenanceEnabled, toggleMaintenance, MAINTENANCE_MESSAGE } from "./maintenance";
+import { seedPopularChannels } from "./seed-channels";
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
   await storage.seedData();
+  seedPopularChannels().catch(e => console.error("[SeedChannels] Error:", e));
 
   app.get("/api/vacancies", async (req, res) => {
     try {
@@ -378,6 +380,19 @@ export async function registerRoutes(
     } catch (e) {
       console.error("[Pyrogram] Event handler error:", e);
       res.status(500).json({ error: "Event processing failed" });
+    }
+  });
+
+  app.post("/api/pyrogram/seed-channels", async (req, res) => {
+    try {
+      const { telegramId } = req.body;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      seedPopularChannels().catch(e => console.error("[SeedChannels]", e));
+      res.json({ ok: true, message: "Seeding started in background" });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to seed" });
     }
   });
 

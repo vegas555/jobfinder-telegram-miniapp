@@ -134,8 +134,8 @@ export const PLANS = {
   pro: {
     id: "pro",
     name: "Про",
-    stars: 800,
-    price: "800 ⭐",
+    stars: 1300,
+    price: "1300 ⭐",
     period: "в месяц",
     color: "purple",
     features: [

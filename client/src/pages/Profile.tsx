@@ -80,6 +80,22 @@ export default function Profile() {
     },
   });
 
+  const seedChannels = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/pyrogram/seed-channels", {
+        telegramId: String(telegramId),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      setTimeout(() => queryClient.invalidateQueries({ queryKey: ["/api/pyrogram/status"] }), 3000);
+      toast({ title: "🔄 Добавление каналов...", description: "Популярные каналы добавляются в фоне", duration: 3000 });
+    },
+    onError: () => {
+      toast({ title: "Ошибка", description: "Не удалось добавить каналы", variant: "destructive" });
+    },
+  });
+
   const addChannel = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/pyrogram/channels", {
@@ -359,14 +375,25 @@ export default function Profile() {
                       {activeChannels.length} активных
                     </span>
                   </div>
-                  <button
-                    onClick={() => refetchChannels()}
-                    className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
-                    data-testid="btn-refresh-channels"
-                    title="Обновить"
-                  >
-                    <RefreshCw size={14} className={`text-zinc-400 ${isRefetchingChannels ? "animate-spin" : ""}`} />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => seedChannels.mutate()}
+                      disabled={seedChannels.isPending}
+                      className="text-[11px] font-medium px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors disabled:opacity-50"
+                      data-testid="btn-seed-channels"
+                      title="Добавить популярные каналы"
+                    >
+                      {seedChannels.isPending ? "..." : "+ топ каналы"}
+                    </button>
+                    <button
+                      onClick={() => refetchChannels()}
+                      className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
+                      data-testid="btn-refresh-channels"
+                      title="Обновить"
+                    >
+                      <RefreshCw size={14} className={`text-zinc-400 ${isRefetchingChannels ? "animate-spin" : ""}`} />
+                    </button>
+                  </div>
                 </div>
 
                 {channels.length === 0 ? (

@@ -27,7 +27,7 @@ A Telegram Mini App for job searching with subscription plans paid via Telegram 
 |----------|-------|---------|----------|
 | Free     | 0     | —       | 3 vacancies/day, no contacts |
 | Basic    | 250   | 7 days  | Unlimited view + contacts |
-| Pro      | 800   | 30 days | Basic + alerts + save vacancies |
+| Pro      | 1300  | 30 days | Basic + alerts + save vacancies |
 
 ## Channel Parsing & Spam Filter
 
