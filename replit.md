@@ -108,6 +108,17 @@ shared/
 - `POST /api/parsing/test-spam` — Test spam filter on text
 - `POST /api/webhook/telegram` — Telegram Bot webhook for channel posts
 
+## Admin Users
+
+The following users have been granted full admin access and Pro plan (unlimited access):
+- **@alexastin** — Full access + Admin rights + Pro plan active until 2099
+
+Admin users have:
+- Access to all vacancies and contacts
+- Pro plan features (save, alerts) permanently unlocked
+- Admin rights for future admin panel features
+- Telegram ID: `alexastin_admin`
+
 ## Setup for Production
 
 1. Create a bot via @BotFather

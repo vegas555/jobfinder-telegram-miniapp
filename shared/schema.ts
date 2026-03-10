@@ -12,6 +12,7 @@ export const users = pgTable("users", {
   planId: text("plan_id").default("free"),
   planExpiresAt: timestamp("plan_expires_at"),
   starsSpent: integer("stars_spent").default(0),
+  isAdmin: boolean("is_admin").default(false),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
