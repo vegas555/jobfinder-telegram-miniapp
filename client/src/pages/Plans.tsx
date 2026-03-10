@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Check, Crown, Star, Zap, Building2 } from "lucide-react";
+import { Check, Crown, Star, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useTelegramContext } from "@/lib/telegram-context";
 import { useTelegram } from "@/hooks/use-telegram";
@@ -12,21 +12,18 @@ const planIcons = {
   free: Star,
   basic: Zap,
   pro: Crown,
-  business: Building2,
 };
 
 const planColors = {
   free: "from-zinc-400 to-zinc-500",
   basic: "from-blue-500 to-blue-600",
   pro: "from-purple-500 to-indigo-600",
-  business: "from-amber-400 to-orange-500",
 };
 
 const planBadgeColors = {
   free: "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400",
   basic: "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
   pro: "bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300",
-  business: "bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
 };
 
 export default function Plans() {
@@ -49,8 +46,6 @@ export default function Plans() {
 
       if (tg) {
         return new Promise<void>((resolve, reject) => {
-          const invoiceUrl = `https://t.me/$invoice/${invoiceData.subscriptionId}`;
-
           tg.openInvoice(
             `https://t.me/VacaBot?start=pay_${invoiceData.subscriptionId}_${planId}`,
             async (status) => {
@@ -143,7 +138,7 @@ export default function Plans() {
             >
               {isPro && !isCurrent && (
                 <div className="absolute top-0 right-0 bg-purple-500 text-white text-[10px] font-bold px-3 py-1 rounded-bl-xl">
-                  ПОПУЛЯРНЫЙ
+                  ВЫГОДНО
                 </div>
               )}
               {isCurrent && (
@@ -164,8 +159,8 @@ export default function Plans() {
                         {plan.id !== "free" && <span>⭐</span>}
                         {plan.price}
                       </span>
-                      {plan.id !== "free" && (
-                        <span className="text-xs text-zinc-400">/месяц</span>
+                      {plan.period && (
+                        <span className="text-xs text-zinc-400">{plan.period}</span>
                       )}
                     </div>
                   </div>
@@ -208,7 +203,7 @@ export default function Plans() {
                         Обработка...
                       </span>
                     ) : (
-                      <>⭐ Подписаться за {plan.stars} Stars</>
+                      <>⭐ Подписаться за {plan.stars} Stars {plan.period}</>
                     )}
                   </Button>
                 )}
@@ -219,8 +214,9 @@ export default function Plans() {
 
         <div className="bg-zinc-100 dark:bg-zinc-800 rounded-2xl p-4 text-center">
           <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-            Оплата производится через Telegram Stars. Подписка действует 30 дней и автоматически не продлевается.
-            Stars можно купить в приложении Telegram через <strong>@PremiumBot</strong>.
+            Оплата производится через Telegram Stars. Подписка не продлевается автоматически.
+            Базовый — <strong>250 Stars на 7 дней</strong>. Про — <strong>800 Stars на 30 дней</strong>.
+            Stars можно купить в приложении Telegram.
           </p>
         </div>
       </div>

@@ -61,7 +61,7 @@ export default function Home() {
             <div className="flex items-center gap-2 bg-white/15 rounded-xl px-3 py-2 mb-4 w-fit">
               <Crown size={14} className="text-amber-300" />
               <span className="text-white text-xs font-semibold">
-                {dbUser.planId === "basic" ? "Базовый" : dbUser.planId === "pro" ? "Про" : "Бизнес"} план
+                {dbUser.planId === "basic" ? "Базовый" : "Про"} план
               </span>
             </div>
           )}

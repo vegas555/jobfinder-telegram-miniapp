@@ -1,38 +1,57 @@
 # VacaBot — Telegram Mini App
 
-A Telegram Mini App for job searching with subscription plans paid via Telegram Stars.
+A Telegram Mini App for job searching with subscription plans paid via Telegram Stars. Parses Telegram channels for vacancies with built-in spam filtering.
 
 ## Architecture
 
 **Frontend:** React + TypeScript + Tailwind CSS + shadcn/ui  
 **Backend:** Express.js + Drizzle ORM  
 **Database:** PostgreSQL (Replit built-in)  
-**Payments:** Telegram Stars (native Telegram payment system)
+**Payments:** Telegram Stars (native Telegram payment system)  
+**Parsing:** Channel message parser with spam filter via Telegram Bot API webhook
 
 ## Features
 
 - **Home page** — categories, featured vacancies, remote work section
 - **Vacancies** — searchable, filterable job listings with category/remote filters
 - **Vacancy Detail** — full job description with contact info (gated by subscription)
-- **Plans** — 4 subscription tiers paid via Telegram Stars
-- **Saved** — bookmark vacancies (Pro/Business plans)
+- **Plans** — 3 subscription tiers paid via Telegram Stars
+- **Saved** — bookmark vacancies (Pro plan only)
 - **Profile** — user info, current plan, payment history
+- **Channel Parsing** — auto-parse Telegram channels for vacancy posts
+- **Spam Filter** — filters spam, ads, and non-vacancy content
 
 ## Subscription Plans
 
-| Plan     | Stars | Features |
-|----------|-------|----------|
-| Free     | 0     | 3 vacancies/day, no contacts |
-| Basic    | 250   | Unlimited view + contacts |
-| Pro      | 500   | Basic + alerts + save vacancies |
-| Business | 1000  | Pro + post 5 vacancies |
+| Plan     | Stars | Period  | Features |
+|----------|-------|---------|----------|
+| Free     | 0     | —       | 3 vacancies/day, no contacts |
+| Basic    | 250   | 7 days  | Unlimited view + contacts |
+| Pro      | 800   | 30 days | Basic + alerts + save vacancies |
+
+## Channel Parsing & Spam Filter
+
+### How it works
+1. Bot is added to Telegram channels as admin
+2. New messages arrive via webhook (`POST /api/webhook/telegram`)
+3. Spam filter checks for: keywords, suspicious URLs, excessive caps/emoji, duplicates
+4. Valid vacancy posts are parsed: title, company, salary, location, requirements, contacts
+5. Category is auto-detected from content
+6. Vacancy is saved to database
+
+### Spam filter rules
+- Blocks gambling, MLM, adult content keywords
+- Filters suspicious shortened URLs (bit.ly, etc.)
+- Rejects excessive caps (>60%) or emojis
+- Catches repeated characters and too many phone numbers
+- Minimum text length check (30 chars)
 
 ## Telegram Integration
 
 - **WebApp SDK** — loaded via `<script src="https://telegram.org/js/telegram-web-app.js">`
 - **Stars Payment** — via `tg.openInvoice()` callback
+- **Webhook** — `POST /api/webhook/telegram` for channel message parsing
 - **User Auth** — via `initDataUnsafe.user` (falls back to demo user in browser)
-- **Demo user** — Алексей Иванов (ID: 123456789) when outside Telegram
 
 ## Project Structure
 
@@ -42,9 +61,9 @@ client/src/
     Home.tsx         — Main page with categories & featured listings
     Vacancies.tsx    — Searchable vacancy list with filters
     VacancyDetail.tsx — Vacancy details + contacts (paid access)
-    Plans.tsx        — Telegram Stars subscription plans
+    Plans.tsx        — Telegram Stars subscription plans (3 tiers)
     Profile.tsx      — User profile + plan info + payment history
-    Saved.tsx        — Saved vacancies (Pro+ feature)
+    Saved.tsx        — Saved vacancies (Pro feature)
   components/
     BottomNav.tsx    — Mobile bottom navigation
     VacancyCard.tsx  — Reusable vacancy card component
@@ -53,26 +72,46 @@ client/src/
   lib/
     telegram-context.tsx — User auth context via Telegram
 server/
-  routes.ts    — REST API endpoints
-  storage.ts   — Database storage layer (Drizzle ORM)
+  routes.ts          — REST API endpoints + webhook
+  storage.ts         — Database storage layer (Drizzle ORM)
+  spam-filter.ts     — Spam detection, vacancy parsing, category detection
+  channel-parser.ts  — Telegram channel message processor
 shared/
-  schema.ts    — Drizzle schema + types + PLANS + CATEGORIES constants
+  schema.ts          — Drizzle schema + types + PLANS + CATEGORIES constants
 ```
 
 ## API Endpoints
 
+### Vacancies
 - `GET /api/vacancies` — List vacancies with filters
 - `GET /api/vacancies/:id` — Get vacancy details
+
+### Auth & Users
 - `POST /api/auth/telegram` — Authenticate Telegram user
-- `POST /api/subscriptions/create-invoice` — Create Stars payment invoice
-- `POST /api/subscriptions/confirm` — Confirm successful payment
+- `GET /api/users/:telegramId` — Get user info
 - `GET /api/users/:telegramId/saved` — Get saved vacancies
 - `POST /api/users/:telegramId/saved/:vacancyId` — Save a vacancy
 - `DELETE /api/users/:telegramId/saved/:vacancyId` — Unsave a vacancy
 
-## Setup for Production Telegram Bot
+### Subscriptions
+- `POST /api/subscriptions/create-invoice` — Create Stars payment invoice
+- `POST /api/subscriptions/confirm` — Confirm successful payment
+- `GET /api/users/:telegramId/subscriptions` — Payment history
+
+### Channels & Parsing
+- `GET /api/channels` — List all channels
+- `POST /api/channels` — Add channel to parse
+- `PATCH /api/channels/:channelId` — Update channel (toggle active, change category)
+- `DELETE /api/channels/:channelId` — Remove channel
+- `GET /api/channels/:channelId/messages` — Recent parsed messages
+- `GET /api/parsing/stats` — Parsing statistics
+- `POST /api/parsing/test-spam` — Test spam filter on text
+- `POST /api/webhook/telegram` — Telegram Bot webhook for channel posts
+
+## Setup for Production
 
 1. Create a bot via @BotFather
 2. Set Web App URL to the deployed Replit URL
 3. Configure Stars payments: @BotFather → Payments → Telegram Stars
-4. Set `TELEGRAM_BOT_TOKEN` env variable for webhook handling
+4. Set webhook: `https://api.telegram.org/bot<TOKEN>/setWebhook?url=<REPLIT_URL>/api/webhook/telegram`
+5. Add bot to vacancy channels as admin

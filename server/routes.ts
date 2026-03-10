@@ -1,8 +1,9 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
-import { insertUserSchema, insertSubscriptionSchema, PLANS } from "@shared/schema";
-import { z } from "zod";
+import { PLANS } from "@shared/schema";
+import { processIncomingMessage, getParsingStats } from "./channel-parser";
+import { checkSpam, isVacancyPost } from "./spam-filter";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -37,7 +38,27 @@ export async function registerRoutes(
       const vacancy = await storage.getVacancyById(id);
       if (!vacancy) return res.status(404).json({ error: "Not found" });
       await storage.incrementVacancyViews(id);
-      res.json(vacancy);
+
+      const telegramId = req.query.telegramId as string | undefined;
+      let hasAccess = false;
+      if (telegramId) {
+        const user = await storage.getUserByTelegramId(telegramId);
+        if (user && (user.planId === "basic" || user.planId === "pro")) {
+          if (user.planExpiresAt && new Date(user.planExpiresAt) > new Date()) {
+            hasAccess = true;
+          }
+        }
+      }
+
+      if (!hasAccess) {
+        res.json({
+          ...vacancy,
+          contactEmail: null,
+          contactTelegram: null,
+        });
+      } else {
+        res.json(vacancy);
+      }
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch vacancy" });
     }
@@ -89,8 +110,9 @@ export async function registerRoutes(
       const plan = PLANS[planId as keyof typeof PLANS];
       if (!plan || plan.id === "free") return res.status(400).json({ error: "Invalid plan" });
 
+      const durationDays = (plan as any).durationDays || 30;
       const expiresAt = new Date();
-      expiresAt.setMonth(expiresAt.getMonth() + 1);
+      expiresAt.setDate(expiresAt.getDate() + durationDays);
 
       const sub = await storage.createSubscription({
         userId,
@@ -106,7 +128,7 @@ export async function registerRoutes(
         planName: plan.name,
         starsAmount: plan.stars,
         title: `VacaBot — ${plan.name}`,
-        description: `Подписка на план "${plan.name}" на 1 месяц`,
+        description: `Подписка на план "${plan.name}" (${plan.period})`,
         payload: JSON.stringify({ subscriptionId: sub.id, planId }),
       });
     } catch (e) {
@@ -123,8 +145,9 @@ export async function registerRoutes(
       await storage.updateSubscriptionStatus(subscriptionId, "paid", telegramPaymentId);
 
       const plan = PLANS[planId as keyof typeof PLANS];
+      const durationDays = (plan as any).durationDays || 30;
       const expiresAt = new Date();
-      expiresAt.setMonth(expiresAt.getMonth() + 1);
+      expiresAt.setDate(expiresAt.getDate() + durationDays);
 
       const user = await storage.updateUser(telegramId, {
         planId,
@@ -153,6 +176,9 @@ export async function registerRoutes(
     try {
       const user = await storage.getUserByTelegramId(req.params.telegramId);
       if (!user) return res.status(404).json({ error: "Not found" });
+      if (user.planId !== "pro" || !user.planExpiresAt || new Date(user.planExpiresAt) < new Date()) {
+        return res.status(403).json({ error: "Pro plan required to save vacancies" });
+      }
       await storage.saveVacancy(user.id, parseInt(req.params.vacancyId));
       res.json({ success: true });
     } catch (e) {
@@ -190,6 +216,123 @@ export async function registerRoutes(
       res.json({ isSaved });
     } catch (e) {
       res.status(500).json({ error: "Failed to check saved" });
+    }
+  });
+
+  app.get("/api/channels", async (_req, res) => {
+    try {
+      const allChannels = await storage.getAllChannels();
+      res.json(allChannels);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch channels" });
+    }
+  });
+
+  app.post("/api/channels", async (req, res) => {
+    try {
+      const { channelId, channelName, channelUsername, category } = req.body;
+      if (!channelId || !channelName) return res.status(400).json({ error: "channelId and channelName required" });
+
+      const existing = await storage.getChannelById(channelId);
+      if (existing) return res.status(409).json({ error: "Channel already exists" });
+
+      const channel = await storage.createChannel({
+        channelId,
+        channelName,
+        channelUsername: channelUsername || null,
+        category: category || "other",
+        isActive: true,
+        lastParsedMessageId: 0,
+      });
+      res.json(channel);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to add channel" });
+    }
+  });
+
+  app.patch("/api/channels/:channelId", async (req, res) => {
+    try {
+      const { isActive, category } = req.body;
+      const updates: any = {};
+      if (typeof isActive === "boolean") updates.isActive = isActive;
+      if (category) updates.category = category;
+      const channel = await storage.updateChannel(req.params.channelId, updates);
+      res.json(channel);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to update channel" });
+    }
+  });
+
+  app.delete("/api/channels/:channelId", async (req, res) => {
+    try {
+      await storage.deleteChannel(req.params.channelId);
+      res.json({ success: true });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to delete channel" });
+    }
+  });
+
+  app.get("/api/parsing/stats", async (_req, res) => {
+    try {
+      const stats = await getParsingStats();
+      res.json(stats);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch stats" });
+    }
+  });
+
+  app.post("/api/webhook/telegram", async (req, res) => {
+    try {
+      const update = req.body;
+
+      if (update.channel_post) {
+        const post = update.channel_post;
+        const chat = post.chat;
+        const text = post.text || post.caption || "";
+
+        if (text && (chat.type === "channel")) {
+          const result = await processIncomingMessage(
+            String(chat.id),
+            chat.title || "Unknown Channel",
+            chat.username || null,
+            post.message_id,
+            text,
+          );
+          console.log(`[Parser] Channel ${chat.title}: ${result.isSpam ? "SPAM" : result.created ? "NEW VACANCY" : "SKIPPED"} — ${result.reason || ""}`);
+        }
+      }
+
+      res.json({ ok: true });
+    } catch (e) {
+      console.error("[Webhook error]", e);
+      res.json({ ok: true });
+    }
+  });
+
+  app.post("/api/parsing/test-spam", async (req, res) => {
+    try {
+      const { text } = req.body;
+      if (!text) return res.status(400).json({ error: "text required" });
+
+      const spamResult = checkSpam(text);
+      const isVacancy = isVacancyPost(text);
+
+      res.json({
+        ...spamResult,
+        isVacancy,
+      });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to test" });
+    }
+  });
+
+  app.get("/api/channels/:channelId/messages", async (req, res) => {
+    try {
+      const limit = parseInt(req.query.limit as string) || 20;
+      const messages = await storage.getRecentParsedMessages(req.params.channelId, limit);
+      res.json(messages);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch messages" });
     }
   });
 

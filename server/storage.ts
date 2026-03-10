@@ -2,11 +2,13 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { eq, and, desc, ilike, or, sql } from "drizzle-orm";
 import {
-  users, vacancies, subscriptions, savedVacancies,
+  users, vacancies, subscriptions, savedVacancies, channels, parsedMessages,
   type User, type InsertUser,
   type Vacancy, type InsertVacancy,
   type Subscription, type InsertSubscription,
   type SavedVacancy, type InsertSavedVacancy,
+  type Channel, type InsertChannel,
+  type ParsedMessage, type InsertParsedMessage,
 } from "@shared/schema";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -22,6 +24,7 @@ export interface IStorage {
   createVacancy(vacancy: InsertVacancy): Promise<Vacancy>;
   incrementVacancyViews(id: number): Promise<void>;
   getVacanciesCount(filters?: { category?: string; search?: string; isRemote?: boolean }): Promise<number>;
+  checkDuplicateVacancy(title: string, company: string): Promise<boolean>;
 
   createSubscription(sub: InsertSubscription): Promise<Subscription>;
   updateSubscriptionStatus(id: number, status: string, paymentId?: string): Promise<void>;
@@ -31,6 +34,19 @@ export interface IStorage {
   unsaveVacancy(userId: number, vacancyId: number): Promise<void>;
   getSavedVacancies(userId: number): Promise<Vacancy[]>;
   isVacancySaved(userId: number, vacancyId: number): Promise<boolean>;
+
+  getAllChannels(): Promise<Channel[]>;
+  getChannelById(channelId: string): Promise<Channel | undefined>;
+  createChannel(channel: InsertChannel): Promise<Channel>;
+  updateChannel(channelId: string, data: Partial<InsertChannel>): Promise<Channel>;
+  deleteChannel(channelId: string): Promise<void>;
+  incrementChannelParsedCount(channelId: string): Promise<void>;
+  incrementChannelSpamCount(channelId: string): Promise<void>;
+  updateChannelLastMessageId(channelId: string, messageId: number): Promise<void>;
+
+  getParsedMessage(channelId: string, messageId: number): Promise<ParsedMessage | undefined>;
+  createParsedMessage(msg: InsertParsedMessage): Promise<ParsedMessage>;
+  getRecentParsedMessages(channelId: string, limit: number): Promise<ParsedMessage[]>;
 
   seedData(): Promise<void>;
 }
@@ -52,8 +68,6 @@ export class DatabaseStorage implements IStorage {
   }
 
   async getVacancies(filters?: { category?: string; search?: string; isRemote?: boolean; limit?: number; offset?: number }): Promise<Vacancy[]> {
-    let query = db.select().from(vacancies).where(eq(vacancies.isActive, true));
-
     const conditions = [eq(vacancies.isActive, true)];
     if (filters?.category && filters.category !== "all") {
       conditions.push(eq(vacancies.category, filters.category));
@@ -70,15 +84,13 @@ export class DatabaseStorage implements IStorage {
       );
     }
 
-    const result = await db
+    return db
       .select()
       .from(vacancies)
       .where(and(...conditions))
       .orderBy(desc(vacancies.isPremium), desc(vacancies.postedAt))
       .limit(filters?.limit ?? 50)
       .offset(filters?.offset ?? 0);
-
-    return result;
   }
 
   async getVacancyById(id: number): Promise<Vacancy | undefined> {
@@ -116,6 +128,19 @@ export class DatabaseStorage implements IStorage {
       .from(vacancies)
       .where(and(...conditions));
     return Number(count);
+  }
+
+  async checkDuplicateVacancy(title: string, company: string): Promise<boolean> {
+    const [row] = await db
+      .select()
+      .from(vacancies)
+      .where(and(
+        ilike(vacancies.title, title),
+        ilike(vacancies.company, company),
+        eq(vacancies.isActive, true),
+      ))
+      .limit(1);
+    return !!row;
   }
 
   async createSubscription(sub: InsertSubscription): Promise<Subscription> {
@@ -160,6 +185,63 @@ export class DatabaseStorage implements IStorage {
     return !!row;
   }
 
+  async getAllChannels(): Promise<Channel[]> {
+    return db.select().from(channels).orderBy(desc(channels.addedAt));
+  }
+
+  async getChannelById(channelId: string): Promise<Channel | undefined> {
+    const [channel] = await db.select().from(channels).where(eq(channels.channelId, channelId));
+    return channel;
+  }
+
+  async createChannel(channel: InsertChannel): Promise<Channel> {
+    const [created] = await db.insert(channels).values(channel).returning();
+    return created;
+  }
+
+  async updateChannel(channelId: string, data: Partial<InsertChannel>): Promise<Channel> {
+    const [updated] = await db.update(channels).set(data).where(eq(channels.channelId, channelId)).returning();
+    return updated;
+  }
+
+  async deleteChannel(channelId: string): Promise<void> {
+    await db.delete(channels).where(eq(channels.channelId, channelId));
+  }
+
+  async incrementChannelParsedCount(channelId: string): Promise<void> {
+    await db.update(channels).set({ totalParsed: sql`${channels.totalParsed} + 1` }).where(eq(channels.channelId, channelId));
+  }
+
+  async incrementChannelSpamCount(channelId: string): Promise<void> {
+    await db.update(channels).set({ totalSpamFiltered: sql`${channels.totalSpamFiltered} + 1` }).where(eq(channels.channelId, channelId));
+  }
+
+  async updateChannelLastMessageId(channelId: string, messageId: number): Promise<void> {
+    await db.update(channels).set({ lastParsedMessageId: messageId }).where(eq(channels.channelId, channelId));
+  }
+
+  async getParsedMessage(channelId: string, messageId: number): Promise<ParsedMessage | undefined> {
+    const [msg] = await db
+      .select()
+      .from(parsedMessages)
+      .where(and(eq(parsedMessages.channelId, channelId), eq(parsedMessages.messageId, messageId)));
+    return msg;
+  }
+
+  async createParsedMessage(msg: InsertParsedMessage): Promise<ParsedMessage> {
+    const [created] = await db.insert(parsedMessages).values(msg).returning();
+    return created;
+  }
+
+  async getRecentParsedMessages(channelId: string, limit: number): Promise<ParsedMessage[]> {
+    return db
+      .select()
+      .from(parsedMessages)
+      .where(eq(parsedMessages.channelId, channelId))
+      .orderBy(desc(parsedMessages.processedAt))
+      .limit(limit);
+  }
+
   async seedData(): Promise<void> {
     const existing = await db.select().from(vacancies).limit(1);
     if (existing.length > 0) return;
@@ -179,6 +261,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@techcorp_hr",
         isRemote: false,
         isPremium: true,
+        sourceChannel: "seed",
       },
       {
         title: "Python Backend Engineer",
@@ -194,6 +277,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@dataflow_team",
         isRemote: true,
         isPremium: true,
+        sourceChannel: "seed",
       },
       {
         title: "UX/UI Designer",
@@ -209,6 +293,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@cs_jobs",
         isRemote: true,
         isPremium: false,
+        sourceChannel: "seed",
       },
       {
         title: "DevOps Engineer",
@@ -224,6 +309,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@cloudbase_hr",
         isRemote: false,
         isPremium: false,
+        sourceChannel: "seed",
       },
       {
         title: "Маркетолог / Performance Manager",
@@ -239,6 +325,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@growthlab_jobs",
         isRemote: false,
         isPremium: false,
+        sourceChannel: "seed",
       },
       {
         title: "Product Manager",
@@ -254,6 +341,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@sxyz_team",
         isRemote: true,
         isPremium: true,
+        sourceChannel: "seed",
       },
       {
         title: "Финансовый аналитик",
@@ -269,6 +357,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@ib_careers",
         isRemote: false,
         isPremium: false,
+        sourceChannel: "seed",
       },
       {
         title: "HR Business Partner",
@@ -284,6 +373,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@pf_jobs",
         isRemote: false,
         isPremium: false,
+        sourceChannel: "seed",
       },
       {
         title: "iOS Developer (Swift)",
@@ -299,6 +389,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@mf_recruit",
         isRemote: true,
         isPremium: true,
+        sourceChannel: "seed",
       },
       {
         title: "Руководитель отдела продаж",
@@ -314,6 +405,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@sp_careers",
         isRemote: false,
         isPremium: false,
+        sourceChannel: "seed",
       },
       {
         title: "Graphic Designer",
@@ -329,6 +421,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@bh_design",
         isRemote: true,
         isPremium: false,
+        sourceChannel: "seed",
       },
       {
         title: "Data Scientist",
@@ -344,6 +437,7 @@ export class DatabaseStorage implements IStorage {
         contactTelegram: "@ailabs_hr",
         isRemote: false,
         isPremium: true,
+        sourceChannel: "seed",
       },
     ];
 

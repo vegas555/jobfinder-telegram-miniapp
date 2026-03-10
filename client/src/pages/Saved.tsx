@@ -18,7 +18,7 @@ export default function Saved() {
     enabled: !!telegramId,
   });
 
-  const hasPro = dbUser && (dbUser.planId === "pro" || dbUser.planId === "business");
+  const hasPro = dbUser && dbUser.planId === "pro";
 
   return (
     <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 pb-24">
@@ -39,7 +39,7 @@ export default function Saved() {
             </div>
             <h2 className="font-bold text-zinc-900 dark:text-zinc-100 text-xl">Функция недоступна</h2>
             <p className="text-zinc-500 dark:text-zinc-400 text-sm mt-2 max-w-[260px] leading-relaxed">
-              Сохранение вакансий доступно на тарифах <strong>Про</strong> и <strong>Бизнес</strong>
+              Сохранение вакансий доступно на тарифе <strong>Про</strong> (800 ⭐ в месяц)
             </p>
             <Button
               onClick={() => navigate("/plans")}

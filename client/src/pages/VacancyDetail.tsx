@@ -26,13 +26,13 @@ export default function VacancyDetail() {
   const { dbUser, tgUser } = useTelegramContext();
   const { toast } = useToast();
 
+  const telegramId = tgUser?.id;
+
   const { data: vacancy, isLoading } = useQuery<Vacancy>({
-    queryKey: [`/api/vacancies/${params.id}`],
-    queryFn: () => fetch(`/api/vacancies/${params.id}`).then(r => r.json()),
+    queryKey: [`/api/vacancies/${params.id}`, telegramId],
+    queryFn: () => fetch(`/api/vacancies/${params.id}?telegramId=${telegramId || ""}`).then(r => r.json()),
     enabled: !!params.id,
   });
-
-  const telegramId = tgUser?.id;
   const { data: savedData } = useQuery<{ isSaved: boolean }>({
     queryKey: [`/api/users/${telegramId}/saved/${params.id}`],
     queryFn: () => fetch(`/api/users/${telegramId}/saved/${params.id}`).then(r => r.json()),
@@ -52,7 +52,7 @@ export default function VacancyDetail() {
     },
   });
 
-  const hasAccess = dbUser && (dbUser.planId === "basic" || dbUser.planId === "pro" || dbUser.planId === "business");
+  const hasAccess = vacancy && (vacancy.contactEmail || vacancy.contactTelegram);
 
   if (isLoading) {
     return (
@@ -220,7 +220,7 @@ export default function VacancyDetail() {
               </div>
             </div>
             <p className="text-blue-100 text-sm mb-4">
-              Оформите подписку от <strong>250 ⭐</strong> в месяц, чтобы видеть контакты работодателей и получать доступ ко всем вакансиям.
+              Оформите подписку от <strong>250 ⭐ в неделю</strong>, чтобы видеть контакты работодателей и получать доступ ко всем вакансиям.
             </p>
             <Button
               onClick={() => navigate("/plans")}

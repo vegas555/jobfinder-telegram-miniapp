@@ -15,7 +15,6 @@ const planColors = {
   free: "from-zinc-400 to-zinc-500",
   basic: "from-blue-500 to-blue-600",
   pro: "from-purple-500 to-indigo-600",
-  business: "from-amber-400 to-orange-500",
 };
 
 export default function Profile() {
@@ -105,7 +104,7 @@ export default function Profile() {
               <div className="flex-1">
                 <p className="font-semibold text-zinc-900 dark:text-zinc-100">{plan.name}</p>
                 <p className="text-sm text-zinc-500 dark:text-zinc-400">
-                  {planId === "free" ? "Бесплатный" : plan.price + "/мес"}
+                  {planId === "free" ? "Бесплатный" : `${plan.price} ${plan.period}`}
                 </p>
               </div>
               {planId !== "free" && planExpiry && (
