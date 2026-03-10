@@ -1,0 +1,57 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { useTelegram, DEMO_USER } from "@/hooks/use-telegram";
+import { apiRequest } from "@/lib/queryClient";
+import type { User } from "@shared/schema";
+
+interface TelegramContextType {
+  tgUser: typeof DEMO_USER | null;
+  dbUser: User | null;
+  isLoading: boolean;
+  refreshUser: () => Promise<void>;
+}
+
+const TelegramContext = createContext<TelegramContextType>({
+  tgUser: null,
+  dbUser: null,
+  isLoading: true,
+  refreshUser: async () => {},
+});
+
+export function TelegramProvider({ children }: { children: ReactNode }) {
+  const { user: tgUser, isReady } = useTelegram();
+  const [dbUser, setDbUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  const effectiveUser = tgUser || DEMO_USER;
+
+  const refreshUser = async () => {
+    try {
+      const user = await apiRequest("POST", "/api/auth/telegram", {
+        telegramId: effectiveUser.id,
+        username: effectiveUser.username,
+        firstName: effectiveUser.first_name,
+        lastName: effectiveUser.last_name,
+        photoUrl: (effectiveUser as any).photo_url,
+      });
+      setDbUser(user);
+    } catch (e) {
+      console.error("Failed to auth user", e);
+    }
+  };
+
+  useEffect(() => {
+    if (!isReady) return;
+    setIsLoading(true);
+    refreshUser().finally(() => setIsLoading(false));
+  }, [isReady]);
+
+  return (
+    <TelegramContext.Provider value={{ tgUser: effectiveUser, dbUser, isLoading, refreshUser }}>
+      {children}
+    </TelegramContext.Provider>
+  );
+}
+
+export function useTelegramContext() {
+  return useContext(TelegramContext);
+}

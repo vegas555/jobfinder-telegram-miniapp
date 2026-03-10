@@ -1,38 +1,354 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool } from "pg";
+import { eq, and, desc, ilike, or, sql } from "drizzle-orm";
+import {
+  users, vacancies, subscriptions, savedVacancies,
+  type User, type InsertUser,
+  type Vacancy, type InsertVacancy,
+  type Subscription, type InsertSubscription,
+  type SavedVacancy, type InsertSavedVacancy,
+} from "@shared/schema";
 
-// modify the interface with any CRUD methods
-// you might need
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+export const db = drizzle(pool);
 
 export interface IStorage {
-  getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
+  getUserByTelegramId(telegramId: string): Promise<User | undefined>;
   createUser(user: InsertUser): Promise<User>;
+  updateUser(telegramId: string, data: Partial<InsertUser>): Promise<User>;
+
+  getVacancies(filters?: { category?: string; search?: string; isRemote?: boolean; limit?: number; offset?: number }): Promise<Vacancy[]>;
+  getVacancyById(id: number): Promise<Vacancy | undefined>;
+  createVacancy(vacancy: InsertVacancy): Promise<Vacancy>;
+  incrementVacancyViews(id: number): Promise<void>;
+  getVacanciesCount(filters?: { category?: string; search?: string; isRemote?: boolean }): Promise<number>;
+
+  createSubscription(sub: InsertSubscription): Promise<Subscription>;
+  updateSubscriptionStatus(id: number, status: string, paymentId?: string): Promise<void>;
+  getUserSubscriptions(userId: number): Promise<Subscription[]>;
+
+  saveVacancy(userId: number, vacancyId: number): Promise<void>;
+  unsaveVacancy(userId: number, vacancyId: number): Promise<void>;
+  getSavedVacancies(userId: number): Promise<Vacancy[]>;
+  isVacancySaved(userId: number, vacancyId: number): Promise<boolean>;
+
+  seedData(): Promise<void>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
-  }
-
-  async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
-  }
-
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
-    );
-  }
-
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
+export class DatabaseStorage implements IStorage {
+  async getUserByTelegramId(telegramId: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.telegramId, telegramId));
     return user;
   }
+
+  async createUser(user: InsertUser): Promise<User> {
+    const [created] = await db.insert(users).values(user).returning();
+    return created;
+  }
+
+  async updateUser(telegramId: string, data: Partial<InsertUser>): Promise<User> {
+    const [updated] = await db.update(users).set(data).where(eq(users.telegramId, telegramId)).returning();
+    return updated;
+  }
+
+  async getVacancies(filters?: { category?: string; search?: string; isRemote?: boolean; limit?: number; offset?: number }): Promise<Vacancy[]> {
+    let query = db.select().from(vacancies).where(eq(vacancies.isActive, true));
+
+    const conditions = [eq(vacancies.isActive, true)];
+    if (filters?.category && filters.category !== "all") {
+      conditions.push(eq(vacancies.category, filters.category));
+    }
+    if (filters?.isRemote) {
+      conditions.push(eq(vacancies.isRemote, true));
+    }
+    if (filters?.search) {
+      conditions.push(
+        or(
+          ilike(vacancies.title, `%${filters.search}%`),
+          ilike(vacancies.company, `%${filters.search}%`),
+        )!
+      );
+    }
+
+    const result = await db
+      .select()
+      .from(vacancies)
+      .where(and(...conditions))
+      .orderBy(desc(vacancies.isPremium), desc(vacancies.postedAt))
+      .limit(filters?.limit ?? 50)
+      .offset(filters?.offset ?? 0);
+
+    return result;
+  }
+
+  async getVacancyById(id: number): Promise<Vacancy | undefined> {
+    const [vacancy] = await db.select().from(vacancies).where(eq(vacancies.id, id));
+    return vacancy;
+  }
+
+  async createVacancy(vacancy: InsertVacancy): Promise<Vacancy> {
+    const [created] = await db.insert(vacancies).values(vacancy).returning();
+    return created;
+  }
+
+  async incrementVacancyViews(id: number): Promise<void> {
+    await db.update(vacancies).set({ views: sql`${vacancies.views} + 1` }).where(eq(vacancies.id, id));
+  }
+
+  async getVacanciesCount(filters?: { category?: string; search?: string; isRemote?: boolean }): Promise<number> {
+    const conditions = [eq(vacancies.isActive, true)];
+    if (filters?.category && filters.category !== "all") {
+      conditions.push(eq(vacancies.category, filters.category));
+    }
+    if (filters?.isRemote) {
+      conditions.push(eq(vacancies.isRemote, true));
+    }
+    if (filters?.search) {
+      conditions.push(
+        or(
+          ilike(vacancies.title, `%${filters.search}%`),
+          ilike(vacancies.company, `%${filters.search}%`),
+        )!
+      );
+    }
+    const [{ count }] = await db
+      .select({ count: sql<number>`count(*)` })
+      .from(vacancies)
+      .where(and(...conditions));
+    return Number(count);
+  }
+
+  async createSubscription(sub: InsertSubscription): Promise<Subscription> {
+    const [created] = await db.insert(subscriptions).values(sub).returning();
+    return created;
+  }
+
+  async updateSubscriptionStatus(id: number, status: string, paymentId?: string): Promise<void> {
+    await db.update(subscriptions).set({ status, telegramPaymentId: paymentId }).where(eq(subscriptions.id, id));
+  }
+
+  async getUserSubscriptions(userId: number): Promise<Subscription[]> {
+    return db.select().from(subscriptions).where(eq(subscriptions.userId, userId)).orderBy(desc(subscriptions.createdAt));
+  }
+
+  async saveVacancy(userId: number, vacancyId: number): Promise<void> {
+    const exists = await this.isVacancySaved(userId, vacancyId);
+    if (!exists) {
+      await db.insert(savedVacancies).values({ userId, vacancyId });
+    }
+  }
+
+  async unsaveVacancy(userId: number, vacancyId: number): Promise<void> {
+    await db.delete(savedVacancies).where(and(eq(savedVacancies.userId, userId), eq(savedVacancies.vacancyId, vacancyId)));
+  }
+
+  async getSavedVacancies(userId: number): Promise<Vacancy[]> {
+    const saved = await db
+      .select({ vacancy: vacancies })
+      .from(savedVacancies)
+      .innerJoin(vacancies, eq(savedVacancies.vacancyId, vacancies.id))
+      .where(eq(savedVacancies.userId, userId))
+      .orderBy(desc(savedVacancies.savedAt));
+    return saved.map(s => s.vacancy);
+  }
+
+  async isVacancySaved(userId: number, vacancyId: number): Promise<boolean> {
+    const [row] = await db
+      .select()
+      .from(savedVacancies)
+      .where(and(eq(savedVacancies.userId, userId), eq(savedVacancies.vacancyId, vacancyId)));
+    return !!row;
+  }
+
+  async seedData(): Promise<void> {
+    const existing = await db.select().from(vacancies).limit(1);
+    if (existing.length > 0) return;
+
+    const seedVacancies: InsertVacancy[] = [
+      {
+        title: "Senior React Developer",
+        company: "TechCorp Global",
+        location: "Москва",
+        salary: "250 000 – 350 000 ₽",
+        category: "it",
+        employment: "Полная занятость",
+        experience: "3–5 лет",
+        description: "Мы ищем опытного разработчика для создания высоконагруженных веб-приложений. Вы будете работать в команде из 12 человек над продуктом с аудиторией 2 млн пользователей.",
+        requirements: "React 18+, TypeScript, Redux Toolkit, GraphQL, Node.js, знание принципов SOLID, опыт CI/CD.",
+        contactEmail: "hr@techcorp.ru",
+        contactTelegram: "@techcorp_hr",
+        isRemote: false,
+        isPremium: true,
+      },
+      {
+        title: "Python Backend Engineer",
+        company: "DataFlow Systems",
+        location: "Санкт-Петербург",
+        salary: "180 000 – 250 000 ₽",
+        category: "it",
+        employment: "Полная занятость",
+        experience: "2–4 года",
+        description: "Разработка и поддержка микросервисной архитектуры для обработки финансовых данных в реальном времени.",
+        requirements: "Python 3.10+, FastAPI, PostgreSQL, Redis, Docker, Kubernetes, опыт работы с очередями сообщений (Kafka/RabbitMQ).",
+        contactEmail: "jobs@dataflow.io",
+        contactTelegram: "@dataflow_team",
+        isRemote: true,
+        isPremium: true,
+      },
+      {
+        title: "UX/UI Designer",
+        company: "Creative Studio",
+        location: "Удалённо",
+        salary: "120 000 – 180 000 ₽",
+        category: "design",
+        employment: "Полная занятость",
+        experience: "2–3 года",
+        description: "Ищем дизайнера для создания пользовательских интерфейсов мобильных приложений в сфере финтех.",
+        requirements: "Figma, Sketch, Adobe XD, понимание UX-исследований, опыт разработки дизайн-систем, портфолио обязательно.",
+        contactEmail: "design@creativestudio.ru",
+        contactTelegram: "@cs_jobs",
+        isRemote: true,
+        isPremium: false,
+      },
+      {
+        title: "DevOps Engineer",
+        company: "CloudBase",
+        location: "Москва",
+        salary: "220 000 – 300 000 ₽",
+        category: "it",
+        employment: "Полная занятость",
+        experience: "3–6 лет",
+        description: "Построение и поддержка инфраструктуры для SaaS-платформы. Работа с командой из 20 инженеров.",
+        requirements: "Kubernetes, Terraform, AWS/GCP, CI/CD, мониторинг (Prometheus, Grafana), опыт настройки безопасности.",
+        contactEmail: "devops@cloudbase.ru",
+        contactTelegram: "@cloudbase_hr",
+        isRemote: false,
+        isPremium: false,
+      },
+      {
+        title: "Маркетолог / Performance Manager",
+        company: "GrowthLab",
+        location: "Москва",
+        salary: "100 000 – 160 000 ₽",
+        category: "marketing",
+        employment: "Полная занятость",
+        experience: "1–3 года",
+        description: "Управление рекламными кампаниями в Google Ads, Яндекс.Директ, социальных сетях. Аналитика и оптимизация ROI.",
+        requirements: "Опыт работы с рекламными кабинетами, знание Google Analytics, умение работать с большими данными, A/B тестирование.",
+        contactEmail: "hr@growthlab.ru",
+        contactTelegram: "@growthlab_jobs",
+        isRemote: false,
+        isPremium: false,
+      },
+      {
+        title: "Product Manager",
+        company: "StartupXYZ",
+        location: "Удалённо",
+        salary: "200 000 – 280 000 ₽",
+        category: "management",
+        employment: "Полная занятость",
+        experience: "3–5 лет",
+        description: "Развитие B2B SaaS продукта: работа с командой разработки, аналитика, стратегия роста, взаимодействие с клиентами.",
+        requirements: "Опыт в роли PM не менее 3 лет, понимание Agile/Scrum, навыки работы с данными, опыт в B2B продуктах.",
+        contactEmail: "pm@startupxyz.io",
+        contactTelegram: "@sxyz_team",
+        isRemote: true,
+        isPremium: true,
+      },
+      {
+        title: "Финансовый аналитик",
+        company: "InvestBridge",
+        location: "Москва",
+        salary: "150 000 – 220 000 ₽",
+        category: "finance",
+        employment: "Полная занятость",
+        experience: "2–4 года",
+        description: "Анализ финансовой отчётности компаний, подготовка инвестиционных меморандумов, оценка бизнесов для M&A сделок.",
+        requirements: "Высшее экономическое образование, Excel (продвинутый), знание МСФО, опыт финансового моделирования.",
+        contactEmail: "finance@investbridge.ru",
+        contactTelegram: "@ib_careers",
+        isRemote: false,
+        isPremium: false,
+      },
+      {
+        title: "HR Business Partner",
+        company: "PeopleFirst",
+        location: "Санкт-Петербург",
+        salary: "130 000 – 170 000 ₽",
+        category: "hr",
+        employment: "Полная занятость",
+        experience: "3–5 лет",
+        description: "Партнёрство с бизнес-юнитами в вопросах управления персоналом, развития талантов и организационного дизайна.",
+        requirements: "Опыт работы HR BP, знание трудового законодательства, навыки коучинга, опыт оргдизайна и change management.",
+        contactEmail: "hr@peoplefirst.ru",
+        contactTelegram: "@pf_jobs",
+        isRemote: false,
+        isPremium: false,
+      },
+      {
+        title: "iOS Developer (Swift)",
+        company: "MobileFirst",
+        location: "Удалённо",
+        salary: "270 000 – 380 000 ₽",
+        category: "it",
+        employment: "Полная занятость",
+        experience: "3–6 лет",
+        description: "Разработка нативного iOS-приложения для сферы e-commerce. Миллионная аудитория, сложная архитектура.",
+        requirements: "Swift 5.9+, SwiftUI, UIKit, Combine, Core Data, работа с REST/GraphQL API, опыт публикации в App Store.",
+        contactEmail: "mobile@mobilefirst.tech",
+        contactTelegram: "@mf_recruit",
+        isRemote: true,
+        isPremium: true,
+      },
+      {
+        title: "Руководитель отдела продаж",
+        company: "SalesPro",
+        location: "Москва",
+        salary: "180 000 – 350 000 ₽",
+        category: "sales",
+        employment: "Полная занятость",
+        experience: "5+ лет",
+        description: "Управление командой из 15 менеджеров по продажам B2B-сегмента. Планирование, KPI, развитие продавцов.",
+        requirements: "Опыт в продажах B2B 5+ лет, из них 2+ года в роли руководителя, сильные лидерские качества, опыт с CRM.",
+        contactEmail: "sales@salespro.ru",
+        contactTelegram: "@sp_careers",
+        isRemote: false,
+        isPremium: false,
+      },
+      {
+        title: "Graphic Designer",
+        company: "BrandHouse",
+        location: "Удалённо",
+        salary: "80 000 – 130 000 ₽",
+        category: "design",
+        employment: "Проектная работа",
+        experience: "1–3 года",
+        description: "Создание фирменного стиля, полиграфических материалов, баннеров для онлайн и офлайн продвижения брендов.",
+        requirements: "Adobe Illustrator, Adobe Photoshop, Figma, знание типографики и композиции, портфолио обязательно.",
+        contactEmail: "creative@brandhouse.ru",
+        contactTelegram: "@bh_design",
+        isRemote: true,
+        isPremium: false,
+      },
+      {
+        title: "Data Scientist",
+        company: "AILabs",
+        location: "Москва",
+        salary: "300 000 – 450 000 ₽",
+        category: "it",
+        employment: "Полная занятость",
+        experience: "3–5 лет",
+        description: "Разработка ML-моделей для предсказания поведения пользователей, рекомендательных систем и NLP-задач.",
+        requirements: "Python, PyTorch/TensorFlow, опыт с LLM, знание статистики, ML в production, публикации или открытые проекты приветствуются.",
+        contactEmail: "ai@ailabs.tech",
+        contactTelegram: "@ailabs_hr",
+        isRemote: false,
+        isPremium: true,
+      },
+    ];
+
+    await db.insert(vacancies).values(seedVacancies);
+  }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
