@@ -341,6 +341,113 @@ export async function registerRoutes(
     }
   });
 
+  const INTERNAL_KEY = process.env.PYROGRAM_INTERNAL_KEY;
+
+  function checkInternalKey(req: any, res: any): boolean {
+    const key = req.headers["x-internal-key"];
+    if (!INTERNAL_KEY || key !== INTERNAL_KEY) {
+      res.status(401).json({ error: "Unauthorized" });
+      return false;
+    }
+    return true;
+  }
+
+  app.post("/api/pyrogram/event", async (req, res) => {
+    if (!checkInternalKey(req, res)) return;
+    try {
+      const { type, data } = req.body;
+
+      if (type === "status") {
+        console.log(`[Pyrogram] Connected: ${data.name} (ID: ${data.userId})`);
+        return res.json({ ok: true });
+      }
+
+      if (type === "message") {
+        const { channelId, channelName, channelUsername, messageId, text } = data;
+        const result = await processIncomingMessage(channelId, channelName, channelUsername || null, messageId, text);
+        return res.json({ ok: true, result });
+      }
+
+      res.json({ ok: true });
+    } catch (e) {
+      console.error("[Pyrogram] Event handler error:", e);
+      res.status(500).json({ error: "Event processing failed" });
+    }
+  });
+
+  app.get("/api/pyrogram/status", async (req, res) => {
+    try {
+      const { telegramId } = req.query;
+      if (telegramId) {
+        const user = await storage.getUserByTelegramId(String(telegramId));
+        if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      }
+      res.json({ running: true, channels: await storage.getAllChannels() });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to get status" });
+    }
+  });
+
+  app.post("/api/pyrogram/channels", async (req, res) => {
+    try {
+      const { telegramId, channelId, channelName, channelUsername, category } = req.body;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
+
+      if (!channelId || !channelName) return res.status(400).json({ error: "channelId and channelName required" });
+
+      const existing = await storage.getChannelById(String(channelId));
+      if (existing) {
+        const updated = await storage.updateChannel(String(channelId), { isActive: true, channelName, channelUsername });
+        return res.json(updated);
+      }
+
+      const channel = await storage.createChannel({
+        channelId: String(channelId),
+        channelName,
+        channelUsername: channelUsername || null,
+        category: category || "other",
+        isActive: true,
+        lastParsedMessageId: 0,
+      });
+      res.json(channel);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to add channel" });
+    }
+  });
+
+  app.delete("/api/pyrogram/channels/:channelId", async (req, res) => {
+    try {
+      const { telegramId } = req.body;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
+
+      await storage.deleteChannel(req.params.channelId);
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to delete channel" });
+    }
+  });
+
+  app.patch("/api/pyrogram/channels/:channelId", async (req, res) => {
+    try {
+      const { telegramId, isActive } = req.body;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
+
+      const updated = await storage.updateChannel(req.params.channelId, { isActive: Boolean(isActive) });
+      res.json(updated);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to update channel" });
+    }
+  });
+
   app.get("/api/maintenance", (_req, res) => {
     res.json({ enabled: isMaintenanceEnabled(), message: MAINTENANCE_MESSAGE });
   });

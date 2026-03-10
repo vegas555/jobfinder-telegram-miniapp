@@ -1,17 +1,20 @@
+import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import {
-  Crown, Star, ChevronRight, Bookmark, Award, Settings, AlertTriangle, CheckCircle
+  Crown, Star, ChevronRight, Bookmark, Award, Settings, AlertTriangle, CheckCircle,
+  Plus, Trash2, Radio, RefreshCw, Hash, Users
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { Input } from "@/components/ui/input";
 import { useTelegramContext } from "@/lib/telegram-context";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { PLANS } from "@shared/schema";
-import type { Subscription } from "@shared/schema";
+import type { Subscription, Channel } from "@shared/schema";
 
 const planColors = {
   free: "from-zinc-400 to-zinc-500",
@@ -27,6 +30,11 @@ export default function Profile() {
   const telegramId = tgUser?.id;
   const isAdmin = dbUser?.isAdmin === true;
 
+  const [newChannelId, setNewChannelId] = useState("");
+  const [newChannelName, setNewChannelName] = useState("");
+  const [newChannelUsername, setNewChannelUsername] = useState("");
+  const [showAddForm, setShowAddForm] = useState(false);
+
   const { data: subscriptions } = useQuery<Subscription[]>({
     queryKey: [`/api/users/${telegramId}/subscriptions`],
     queryFn: () => fetch(`/api/users/${telegramId}/subscriptions`).then(r => r.json()),
@@ -37,6 +45,16 @@ export default function Profile() {
     queryKey: ["/api/maintenance"],
     queryFn: () => fetch("/api/maintenance").then(r => r.json()),
     enabled: isAdmin,
+  });
+
+  const { data: pyrogramStatus, refetch: refetchChannels, isRefetching: isRefetchingChannels } = useQuery<{
+    running: boolean;
+    channels: Channel[];
+  }>({
+    queryKey: ["/api/pyrogram/status"],
+    queryFn: () => fetch(`/api/pyrogram/status?telegramId=${telegramId}`).then(r => r.json()),
+    enabled: isAdmin && !!telegramId,
+    refetchInterval: 30000,
   });
 
   const toggleMaintenance = useMutation({
@@ -62,6 +80,62 @@ export default function Profile() {
     },
   });
 
+  const addChannel = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/pyrogram/channels", {
+        telegramId: String(telegramId),
+        channelId: newChannelId.trim(),
+        channelName: newChannelName.trim(),
+        channelUsername: newChannelUsername.trim() || null,
+        category: "other",
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/pyrogram/status"] });
+      setNewChannelId("");
+      setNewChannelName("");
+      setNewChannelUsername("");
+      setShowAddForm(false);
+      toast({ title: "✅ Канал добавлен", description: "Pyrogram начнёт слушать новый канал", duration: 3000 });
+    },
+    onError: () => {
+      toast({ title: "Ошибка", description: "Не удалось добавить канал", variant: "destructive" });
+    },
+  });
+
+  const deleteChannel = useMutation({
+    mutationFn: async (channelId: string) => {
+      const res = await apiRequest("DELETE", `/api/pyrogram/channels/${channelId}`, {
+        telegramId: String(telegramId),
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/pyrogram/status"] });
+      toast({ title: "Канал удалён", duration: 2000 });
+    },
+    onError: () => {
+      toast({ title: "Ошибка удаления", variant: "destructive" });
+    },
+  });
+
+  const toggleChannel = useMutation({
+    mutationFn: async ({ channelId, isActive }: { channelId: string; isActive: boolean }) => {
+      const res = await apiRequest("PATCH", `/api/pyrogram/channels/${channelId}`, {
+        telegramId: String(telegramId),
+        isActive,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/pyrogram/status"] });
+    },
+    onError: () => {
+      toast({ title: "Ошибка", variant: "destructive" });
+    },
+  });
+
   if (isLoading) {
     return (
       <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 pb-24 pt-12 px-4">
@@ -84,6 +158,8 @@ export default function Profile() {
 
   const paidSubs = subscriptions?.filter(s => s.status === "paid") || [];
   const totalStars = paidSubs.reduce((acc, s) => acc + s.starsAmount, 0);
+  const channels = pyrogramStatus?.channels || [];
+  const activeChannels = channels.filter(c => c.isActive);
 
   return (
     <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 pb-24">
@@ -242,39 +318,163 @@ export default function Profile() {
               <span className="ml-auto text-[10px] font-bold bg-amber-200 dark:bg-amber-800 text-amber-800 dark:text-amber-200 px-2 py-0.5 rounded-full">ADMIN</span>
             </div>
 
-            <div className="p-4">
-              <div className="flex items-start gap-3">
-                <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                  maintenanceData?.enabled
-                    ? "bg-red-100 dark:bg-red-950"
-                    : "bg-green-100 dark:bg-green-950"
-                }`}>
-                  {maintenanceData?.enabled
-                    ? <AlertTriangle size={18} className="text-red-600 dark:text-red-400" />
-                    : <CheckCircle size={18} className="text-green-600 dark:text-green-400" />
-                  }
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm">Технические работы</p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+            <div className="divide-y divide-amber-100 dark:divide-amber-900/40">
+              <div className="p-4">
+                <div className="flex items-start gap-3">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
+                    maintenanceData?.enabled
+                      ? "bg-red-100 dark:bg-red-950"
+                      : "bg-green-100 dark:bg-green-950"
+                  }`}>
                     {maintenanceData?.enabled
-                      ? "Включено — пользователи видят сообщение об остановке"
-                      : "Выключено — приложение работает в штатном режиме"
+                      ? <AlertTriangle size={18} className="text-red-600 dark:text-red-400" />
+                      : <CheckCircle size={18} className="text-green-600 dark:text-green-400" />
                     }
-                  </p>
-                  {maintenanceData?.enabled && (
-                    <p className="text-xs text-red-600 dark:text-red-400 mt-1.5 font-medium bg-red-50 dark:bg-red-950/50 px-2 py-1 rounded-lg">
-                      🔧 The bot is temporarily undergoing maintenance
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm">Технические работы</p>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                      {maintenanceData?.enabled
+                        ? "Включено — пользователи видят сообщение об остановке"
+                        : "Выключено — приложение работает в штатном режиме"
+                      }
                     </p>
-                  )}
+                  </div>
+                  <Switch
+                    checked={maintenanceData?.enabled ?? false}
+                    onCheckedChange={(val) => toggleMaintenance.mutate(val)}
+                    disabled={toggleMaintenance.isPending}
+                    data-testid="switch-maintenance"
+                    className="flex-shrink-0"
+                  />
                 </div>
-                <Switch
-                  checked={maintenanceData?.enabled ?? false}
-                  onCheckedChange={(val) => toggleMaintenance.mutate(val)}
-                  disabled={toggleMaintenance.isPending}
-                  data-testid="switch-maintenance"
-                  className="flex-shrink-0"
-                />
+              </div>
+
+              <div className="p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Radio size={15} className="text-emerald-600 dark:text-emerald-400" />
+                    <span className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm">Pyrogram — каналы</span>
+                    <span className="text-[10px] bg-emerald-100 dark:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 px-1.5 py-0.5 rounded-full font-bold">
+                      {activeChannels.length} активных
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => refetchChannels()}
+                    className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
+                    data-testid="btn-refresh-channels"
+                    title="Обновить"
+                  >
+                    <RefreshCw size={14} className={`text-zinc-400 ${isRefetchingChannels ? "animate-spin" : ""}`} />
+                  </button>
+                </div>
+
+                {channels.length === 0 ? (
+                  <div className="bg-zinc-50 dark:bg-zinc-900/50 rounded-xl p-4 text-center">
+                    <Users size={24} className="mx-auto text-zinc-300 dark:text-zinc-600 mb-2" />
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">Нет отслеживаемых каналов</p>
+                    <p className="text-[11px] text-zinc-400 dark:text-zinc-500 mt-1">Добавьте каналы Telegram для парсинга вакансий</p>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {channels.map((ch) => (
+                      <div key={ch.channelId} className="flex items-center gap-2 bg-zinc-50 dark:bg-zinc-900/40 rounded-xl px-3 py-2.5" data-testid={`channel-row-${ch.channelId}`}>
+                        <div className={`w-2 h-2 rounded-full flex-shrink-0 ${ch.isActive ? "bg-emerald-500" : "bg-zinc-300 dark:bg-zinc-600"}`} />
+                        <div className="flex-1 min-w-0">
+                          <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{ch.channelName}</p>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            {ch.channelUsername && (
+                              <span className="text-[11px] text-zinc-400">@{ch.channelUsername}</span>
+                            )}
+                            <span className="text-[11px] text-zinc-400 font-mono">{ch.channelId}</span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <div className="text-right mr-1">
+                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{ch.totalParsed || 0} сооб.</p>
+                            {(ch.totalSpamFiltered || 0) > 0 && (
+                              <p className="text-[10px] text-red-400">{ch.totalSpamFiltered} спам</p>
+                            )}
+                          </div>
+                          <Switch
+                            checked={ch.isActive ?? false}
+                            onCheckedChange={(val) => toggleChannel.mutate({ channelId: ch.channelId, isActive: val })}
+                            data-testid={`switch-channel-${ch.channelId}`}
+                          />
+                          <button
+                            onClick={() => deleteChannel.mutate(ch.channelId)}
+                            className="p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/50 transition-colors"
+                            data-testid={`btn-delete-channel-${ch.channelId}`}
+                          >
+                            <Trash2 size={14} className="text-red-400" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {showAddForm ? (
+                  <div className="bg-zinc-50 dark:bg-zinc-900/50 rounded-xl p-3 space-y-2">
+                    <Input
+                      placeholder="Channel ID (напр. -1001234567890)"
+                      value={newChannelId}
+                      onChange={e => setNewChannelId(e.target.value)}
+                      className="h-9 text-sm"
+                      data-testid="input-channel-id"
+                    />
+                    <Input
+                      placeholder="Название канала"
+                      value={newChannelName}
+                      onChange={e => setNewChannelName(e.target.value)}
+                      className="h-9 text-sm"
+                      data-testid="input-channel-name"
+                    />
+                    <Input
+                      placeholder="Username без @ (необязательно)"
+                      value={newChannelUsername}
+                      onChange={e => setNewChannelUsername(e.target.value)}
+                      className="h-9 text-sm"
+                      data-testid="input-channel-username"
+                    />
+                    <div className="flex gap-2">
+                      <Button
+                        onClick={() => addChannel.mutate()}
+                        disabled={!newChannelId.trim() || !newChannelName.trim() || addChannel.isPending}
+                        className="flex-1 h-9 text-sm"
+                        data-testid="btn-confirm-add-channel"
+                      >
+                        {addChannel.isPending ? "Добавление..." : "Добавить"}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        onClick={() => { setShowAddForm(false); setNewChannelId(""); setNewChannelName(""); setNewChannelUsername(""); }}
+                        className="h-9 text-sm px-3"
+                        data-testid="btn-cancel-add-channel"
+                      >
+                        Отмена
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => setShowAddForm(true)}
+                    className="flex items-center gap-2 w-full px-3 py-2.5 rounded-xl border-2 border-dashed border-zinc-200 dark:border-zinc-700 hover:border-emerald-300 dark:hover:border-emerald-700 hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20 transition-colors text-zinc-500 dark:text-zinc-400 hover:text-emerald-600 dark:hover:text-emerald-400"
+                    data-testid="btn-add-channel"
+                  >
+                    <Plus size={16} />
+                    <span className="text-sm font-medium">Добавить канал</span>
+                  </button>
+                )}
+
+                <div className="bg-blue-50 dark:bg-blue-950/30 rounded-xl p-3">
+                  <div className="flex items-start gap-2">
+                    <Hash size={13} className="text-blue-500 mt-0.5 flex-shrink-0" />
+                    <p className="text-[11px] text-blue-700 dark:text-blue-300 leading-relaxed">
+                      Чтобы получить Channel ID: перешлите любое сообщение из канала боту @userinfobot — он покажет ID вида <span className="font-mono">-100XXXXXXXXXX</span>. Добавьте аккаунт Pyrogram в канал как участника (не обязательно администратором).
+                    </p>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

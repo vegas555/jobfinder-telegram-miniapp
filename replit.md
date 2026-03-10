@@ -159,6 +159,40 @@ Full Telegram Bot functionality integrated:
 - Frontend (`client/src/App.tsx`): full-screen `MaintenanceOverlay` shown to non-admin users (polls every 30s); admins see the app normally
 - Admin panel (`client/src/pages/Profile.tsx`): amber-bordered "Панель администратора" section with a Switch toggle; visible only to `isAdmin=true` users
 
+## Pyrogram Integration
+
+### Architecture
+- `pyrogram_service/main.py` — entry point, reads env vars, configures graceful shutdown
+- `pyrogram_service/client.py` — `VacaBotClient`: connects via MTProto **as the bot** (using `TELEGRAM_BOT_TOKEN`), listens for channel posts, POSTs them to Express
+- Express internal route `POST /api/pyrogram/event` authenticated with `X-Internal-Key: PYROGRAM_INTERNAL_KEY`
+- When a channel post arrives → runs through existing spam filter + vacancy parser → saves to DB → notifies Pro users
+
+### Workflows
+- **Start application** — Node.js Express + Vite on port 5000
+- **Pyrogram Service** — `python3 pyrogram_service/main.py` (console mode, auto-starts)
+
+### Required Env Vars
+- `TELEGRAM_API_ID` — from https://my.telegram.org
+- `TELEGRAM_API_HASH` — from https://my.telegram.org
+- `TELEGRAM_BOT_TOKEN` — bot token from @BotFather (reused for Pyrogram MTProto session)
+- `PYROGRAM_INTERNAL_KEY` — random hex key auto-generated and stored as env var
+
+### Channel Management API (admin-only, require telegramId of admin)
+- `GET /api/pyrogram/status?telegramId=X` — list all channels + connection status
+- `POST /api/pyrogram/channels` — add new channel `{ channelId, channelName, channelUsername, category }`
+- `PATCH /api/pyrogram/channels/:id` — toggle `{ isActive }`
+- `DELETE /api/pyrogram/channels/:id` — remove channel
+
+### Admin UI (Profile page)
+- "Pyrogram — каналы" section in amber admin panel
+- Add channel form (Channel ID, name, username)
+- Per-channel on/off switch + delete button
+- Message stats (totalParsed, totalSpamFiltered)
+- Tip: use @userinfobot to find Channel IDs
+
+### Important: Bot as Channel Listener
+The bot must be added as a member (or admin) to channels you want to monitor. Pyrogram uses MTProto (not webhook) to receive updates directly — this gives ~instant delivery vs webhook polling. The same bot token is used for both the Telegram Bot API webhook AND the Pyrogram MTProto connection.
+
 ## Setup for Production
 
 1. Create a bot via @BotFather
