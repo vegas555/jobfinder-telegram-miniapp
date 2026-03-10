@@ -80,6 +80,28 @@ export default function Profile() {
     },
   });
 
+  const joinChannels = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/pyrogram/join-channels", {
+        telegramId: String(telegramId),
+      });
+      return res.json() as Promise<{ ok: boolean; tracked?: number; note?: string; channels?: { username: string; name: string }[] }>;
+    },
+    onSuccess: (data) => {
+      if (data.ok) {
+        const list = (data.channels ?? []).map(c => `@${c.username}`).join(", ");
+        toast({
+          title: `📋 Каналов отслеживается: ${data.tracked ?? 0}`,
+          description: list ? `${list}\n\nДобавьте @VacaBota_bot в каждый канал вручную` : data.note ?? "",
+          duration: 8000,
+        });
+      }
+    },
+    onError: () => {
+      toast({ title: "Ошибка", description: "Не удалось получить статус каналов", variant: "destructive" });
+    },
+  });
+
   const seedChannels = useMutation({
     mutationFn: async () => {
       const res = await apiRequest("POST", "/api/pyrogram/seed-channels", {
@@ -376,6 +398,15 @@ export default function Profile() {
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => joinChannels.mutate()}
+                      disabled={joinChannels.isPending}
+                      className="text-[11px] font-medium px-2 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors disabled:opacity-50"
+                      data-testid="btn-join-channels"
+                      title="Вступить в каналы"
+                    >
+                      {joinChannels.isPending ? "..." : "статус"}
+                    </button>
                     <button
                       onClick={() => seedChannels.mutate()}
                       disabled={seedChannels.isPending}

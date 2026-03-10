@@ -396,6 +396,39 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/pyrogram-channels", async (req, res) => {
+    const key = req.headers["x-internal-key"];
+    if (!key || key !== process.env.PYROGRAM_INTERNAL_KEY) {
+      return res.status(401).json({ error: "Unauthorized" });
+    }
+    try {
+      const channels = await storage.getAllChannels();
+      const active = channels.filter(c => c.isActive);
+      res.json({ channels: active.map(c => ({ id: c.channelId, username: c.channelUsername, name: c.channelName })) });
+    } catch {
+      res.status(500).json({ error: "Failed" });
+    }
+  });
+
+  app.post("/api/pyrogram/join-channels", async (req, res) => {
+    try {
+      const { telegramId } = req.body;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      const channels = await storage.getAllChannels();
+      const active = channels.filter(c => c.isActive);
+      res.json({
+        ok: true,
+        tracked: active.length,
+        note: "Боты не могут сами вступать в каналы. Добавьте @VacaBota_bot вручную в каждый канал как участника или администратора.",
+        channels: active.map(c => ({ username: c.channelUsername, name: c.channelName })),
+      });
+    } catch {
+      res.status(500).json({ error: "Failed" });
+    }
+  });
+
   app.get("/api/pyrogram/status", async (req, res) => {
     try {
       const { telegramId } = req.query;
