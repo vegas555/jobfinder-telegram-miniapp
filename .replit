@@ -62,12 +62,12 @@ outputType = "console"
 name = "Channel Listener"
 author = "agent"
 
+[workflows.workflow.metadata]
+outputType = "console"
+
 [[workflows.workflow.tasks]]
 task = "shell.exec"
 args = "python3 pyrogram_service/listener.py"
-
-[workflows.workflow.metadata]
-outputType = "console"
 
 [userenv]
 

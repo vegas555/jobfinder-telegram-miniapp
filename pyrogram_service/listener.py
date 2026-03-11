@@ -170,6 +170,7 @@ async def notify_express(payload: dict) -> None:
 async def run() -> None:
     api_id_str = os.environ.get("TELEGRAM_API_ID")
     api_hash = os.environ.get("TELEGRAM_API_HASH")
+    session_string = os.environ.get("PYROGRAM_SESSION_STRING", "").strip()
 
     if not api_id_str:
         logger.error("TELEGRAM_API_ID env var is not set")
@@ -187,16 +188,35 @@ async def run() -> None:
     SESSION_DIR.mkdir(parents=True, exist_ok=True)
     session_path = str(SESSION_DIR / "vacabot_user")
 
+    # Decide session mode
+    if session_string:
+        logger.info("[Pyrogram] Using PYROGRAM_SESSION_STRING (no phone auth needed)")
+        from pyrogram.storage import MemoryStorage
+        session_source: str | object = session_string
+        use_string_session = True
+    else:
+        logger.info("[Pyrogram] No session string found — using file session (interactive login)")
+        session_source = session_path
+        use_string_session = False
+
     reconnect_delay = RECONNECT_INITIAL_DELAY
 
     while True:
         try:
-            app = Client(
-                name=session_path,
-                api_id=api_id,
-                api_hash=api_hash,
-                # workdir is baked into session_path (full path), no need to set it
-            )
+            if use_string_session:
+                from pyrogram import Client as _Client
+                app = _Client(
+                    name=":memory:",
+                    api_id=api_id,
+                    api_hash=api_hash,
+                    session_string=session_string,
+                )
+            else:
+                app = Client(
+                    name=session_path,
+                    api_id=api_id,
+                    api_hash=api_hash,
+                )
 
             # ── Message handler ───────────────────────────────────────────────
             @app.on_message(filters.channel & ~filters.service)
