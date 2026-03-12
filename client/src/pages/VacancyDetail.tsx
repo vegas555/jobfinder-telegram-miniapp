@@ -190,21 +190,24 @@ export default function VacancyDetail() {
                 </a>
               )}
               {vacancy.contactTelegram && (
-                <a
-                  href={`https://t.me/${vacancy.contactTelegram.replace("@", "")}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-3 p-3 bg-sky-50 dark:bg-sky-950/30 rounded-xl hover:bg-sky-100 dark:hover:bg-sky-950/50 transition-colors"
+                <div
+                  className="flex items-center gap-3 p-3 bg-sky-50 dark:bg-sky-950/30 rounded-xl"
                   data-testid="link-telegram"
+                  onClick={() => {
+                    const handle = vacancy.contactTelegram.replace("@", "");
+                    // Copy to clipboard instead of opening link which might fail
+                    navigator.clipboard.writeText(handle).catch(() => {});
+                  }}
                 >
                   <div className="w-9 h-9 rounded-full bg-sky-500 flex items-center justify-center">
                     <Send size={15} className="text-white" />
                   </div>
-                  <div>
+                  <div className="flex-1">
                     <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Telegram</p>
-                    <p className="text-sm font-semibold text-sky-700 dark:text-sky-300">{vacancy.contactTelegram}</p>
+                    <p className="text-sm font-semibold text-sky-700 dark:text-sky-300">@{vacancy.contactTelegram.replace("@", "")}</p>
                   </div>
-                </a>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Скопировать</p>
+                </div>
               )}
             </div>
           </div>
