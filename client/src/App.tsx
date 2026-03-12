@@ -12,6 +12,7 @@ import VacancyDetail from "@/pages/VacancyDetail";
 import Plans from "@/pages/Plans";
 import Profile from "@/pages/Profile";
 import Saved from "@/pages/Saved";
+import Admin from "@/pages/Admin";
 import NotFound from "@/pages/not-found";
 
 function MaintenanceOverlay() {
@@ -56,6 +57,7 @@ function Router() {
         <Route path="/plans" component={Plans} />
         <Route path="/profile" component={Profile} />
         <Route path="/saved" component={Saved} />
+        <Route path="/admin" component={Admin} />
         <Route component={NotFound} />
       </Switch>
       <BottomNav />

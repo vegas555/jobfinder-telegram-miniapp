@@ -509,6 +509,45 @@ export async function registerRoutes(
     }
   });
 
+  app.post("/api/vacancies", async (req, res) => {
+    try {
+      const { telegramId, title, company, salary, category, experience, location, description, requirements, contactEmail, contactTelegram, isRemote, isPremium } = req.body;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user?.isAdmin) return res.status(403).json({ error: "Admin access required" });
+
+      if (!title || !company || !category || !location) {
+        return res.status(400).json({ error: "title, company, category, location required" });
+      }
+
+      const vacancy = await storage.createVacancy({
+        title,
+        company,
+        salary: salary || null,
+        category,
+        employment: "Полная занятость",
+        experience: experience || "не указан",
+        location,
+        description: description || "",
+        requirements: requirements || "",
+        contactEmail: contactEmail || null,
+        contactTelegram: contactTelegram || null,
+        isRemote: isRemote === true,
+        isPremium: isPremium === true,
+        isActive: true,
+        sourceChannel: "admin",
+        sourceMessageId: null,
+      });
+
+      console.log(`[Admin] Vacancy created by ${user.username}: "${title}" (#${vacancy.id})`);
+      res.json(vacancy);
+    } catch (e) {
+      console.error("[API] Create vacancy error:", e);
+      res.status(500).json({ error: "Failed to create vacancy" });
+    }
+  });
+
   app.get("/api/maintenance", (_req, res) => {
     res.json({ enabled: isMaintenanceEnabled(), message: MAINTENANCE_MESSAGE });
   });
