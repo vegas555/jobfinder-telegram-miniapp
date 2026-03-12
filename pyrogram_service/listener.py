@@ -188,35 +188,27 @@ async def run() -> None:
     SESSION_DIR.mkdir(parents=True, exist_ok=True)
     session_path = str(SESSION_DIR / "vacabot_user")
 
-    # Decide session mode
-    if session_string:
-        logger.info("[Pyrogram] Using PYROGRAM_SESSION_STRING (no phone auth needed)")
-        from pyrogram.storage import MemoryStorage
-        session_source: str | object = session_string
-        use_string_session = True
+    # Always try string session first, fall back to file session
+    use_string_session = bool(session_string)
+    if use_string_session:
+        logger.info("[Pyrogram] Using PYROGRAM_SESSION_STRING")
     else:
-        logger.info("[Pyrogram] No session string found — using file session (interactive login)")
-        session_source = session_path
-        use_string_session = False
+        logger.info("[Pyrogram] No session string — will use file session")
 
     reconnect_delay = RECONNECT_INITIAL_DELAY
 
     while True:
         try:
-            if use_string_session:
-                from pyrogram import Client as _Client
-                app = _Client(
-                    name=":memory:",
-                    api_id=api_id,
-                    api_hash=api_hash,
-                    session_string=session_string,
-                )
-            else:
-                app = Client(
-                    name=session_path,
-                    api_id=api_id,
-                    api_hash=api_hash,
-                )
+            app = Client(
+                name="vacabot_listener",
+                api_id=api_id,
+                api_hash=api_hash,
+                session_string=session_string if use_string_session else None,
+            ) if use_string_session else Client(
+                name=session_path,
+                api_id=api_id,
+                api_hash=api_hash,
+            )
 
             # ── Message handler ───────────────────────────────────────────────
             @app.on_message(filters.channel & ~filters.service)
@@ -246,8 +238,18 @@ async def run() -> None:
 
             # ── Start client ──────────────────────────────────────────────────
             logger.info("[Pyrogram] Connecting...")
-            await app.start()
-            me = await app.get_me()
+            try:
+                await app.start()
+            except Exception as e:
+                logger.error(f"[Pyrogram] Failed to start: {e!r}")
+                raise
+            
+            try:
+                me = await app.get_me()
+            except Exception as e:
+                logger.error(f"[Pyrogram] Failed to get_me(): {e!r}")
+                raise
+                
             logger.info(
                 f"[Pyrogram] ✅  Connected as: {me.first_name}"
                 f" (@{me.username or 'no username'}, ID: {me.id})"
@@ -264,7 +266,11 @@ async def run() -> None:
 
             # Join all channels from channels.txt
             channels = read_channels()
-            await join_all(app, channels)
+            try:
+                await join_all(app, channels)
+            except Exception as e:
+                logger.error(f"[Pyrogram] Failed to join channels: {e!r}")
+                raise
 
             logger.info(
                 f"[Pyrogram] 🎧  Listening for messages from {len(channels)} channel(s). "
@@ -272,7 +278,11 @@ async def run() -> None:
             )
 
             # Wait until cancelled
-            await idle()
+            try:
+                await idle()
+            except Exception as e:
+                logger.error(f"[Pyrogram] Error during idle: {e!r}")
+                raise
 
         except (KeyboardInterrupt, asyncio.CancelledError, SystemExit):
             logger.info("[Pyrogram] Shutdown requested — exiting.")
@@ -284,9 +294,13 @@ async def run() -> None:
             # Don't increase reconnect_delay for FloodWait
 
         except Exception as exc:
+            import traceback
             logger.error(
-                f"[Pyrogram] Unexpected error: {exc!r}. "
-                f"Reconnecting in {reconnect_delay}s..."
+                f"[Pyrogram] Unexpected error: {exc!r}"
+            )
+            logger.error(f"[Pyrogram] Traceback: {traceback.format_exc()}")
+            logger.error(
+                f"[Pyrogram] Reconnecting in {reconnect_delay}s..."
             )
             await asyncio.sleep(reconnect_delay)
             reconnect_delay = min(reconnect_delay * 2, RECONNECT_MAX_DELAY)
