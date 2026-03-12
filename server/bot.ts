@@ -55,6 +55,7 @@ export async function setupWebhook(): Promise<void> {
     commands: [
       { command: "start", description: "Открыть главное меню" },
       { command: "vacancies", description: "Последние вакансии" },
+      { command: "search", description: "Поиск вакансий по ключевым словам" },
       { command: "plans", description: "Тарифы и подписки" },
       { command: "profile", description: "Мой профиль" },
       { command: "help", description: "Справка" },
@@ -164,35 +165,48 @@ async function handleHelpCommand(chatId: number): Promise<void> {
 
 /start — Открыть главное меню
 /vacancies — Последние вакансии
+/search [запрос] — Поиск по ключевым словам
 /plans — Тарифы и подписки  
 /profile — Мой профиль и тариф
 /help — Эта справка
+
+💡 <b>Поиск:</b> просто напишите любой текст, например:
+<i>Retention Manager</i> или <i>Python разработчик</i>
 
 <b>Тарифы:</b>
 ⚪ <b>Бесплатный</b> — 3 вакансии в день
 🔵 <b>Базовый</b> — 250 ⭐ в неделю, безлимит + контакты
 🟣 <b>Про</b> — 800 ⭐ в месяц, всё включено + уведомления
 
-💡 Для полного функционала откройте Mini App:`;
+Для полного функционала откройте Mini App:`;
 
   await sendMessage(chatId, text, {
     reply_markup: miniAppButton("🚀 Открыть приложение"),
   });
 }
 
-async function handleVacanciesCommand(chatId: number, userId: number): Promise<void> {
-  const vacancies = await storage.getVacancies({ limit: 5 });
+async function handleVacanciesCommand(chatId: number, userId: number, query?: string): Promise<void> {
+  const vacancies = await storage.getVacancies({ limit: 5, search: query });
   const user = await storage.getUserByTelegramId(String(userId));
   const hasPaid = user && (user.planId === "basic" || user.planId === "pro") &&
     user.planExpiresAt && new Date(user.planExpiresAt) > new Date();
 
   if (!vacancies.length) {
-    await sendMessage(chatId, "😕 Вакансии пока не найдены. Попробуйте позже.");
+    const noResultMsg = query
+      ? `😕 По запросу «<b>${query}</b>» ничего не найдено.\n\nПопробуйте другой запрос или откройте все вакансии:`
+      : "😕 Вакансии пока не найдены. Попробуйте позже.";
+    await sendMessage(chatId, noResultMsg, {
+      reply_markup: miniAppButton("📋 Все вакансии", "/vacancies"),
+    });
     return;
   }
 
-  await sendMessage(chatId, `📋 <b>Последние вакансии (${vacancies.length}):</b>\n\nДля просмотра полного списка откройте приложение 👇`, {
-    reply_markup: miniAppButton("📋 Все вакансии", "/vacancies"),
+  const header = query
+    ? `🔍 <b>Результаты поиска «${query}»</b> — найдено ${vacancies.length}:`
+    : `📋 <b>Последние вакансии (${vacancies.length}):</b>`;
+
+  await sendMessage(chatId, `${header}\n\nДля просмотра полного списка откройте приложение 👇`, {
+    reply_markup: miniAppButton("📋 Все вакансии", query ? `/vacancies?search=${encodeURIComponent(query)}` : "/vacancies"),
   });
 
   for (const v of vacancies) {
@@ -207,6 +221,19 @@ async function handleVacanciesCommand(chatId: number, userId: number): Promise<v
 
     await sendMessage(chatId, text, { reply_markup: inlineButtons(buttons) });
   }
+}
+
+async function handleSearchText(chatId: number, userId: number, query: string): Promise<void> {
+  const trimmed = query.trim();
+  if (!trimmed || trimmed.length < 2) {
+    await sendMessage(chatId, "🔍 Введите поисковый запрос (минимум 2 символа).\n\nНапример: <i>Python разработчик</i> или <i>Retention Manager</i>", {
+      reply_markup: miniAppButton("📋 Все вакансии", "/vacancies"),
+    });
+    return;
+  }
+
+  await sendMessage(chatId, `🔍 Ищу вакансии по запросу «<b>${trimmed}</b>»...`);
+  await handleVacanciesCommand(chatId, userId, trimmed);
 }
 
 async function handlePlansCommand(chatId: number, userId: number): Promise<void> {
@@ -408,7 +435,14 @@ export async function handleBotUpdate(update: any): Promise<void> {
     }
 
     const text: string = msg.text || "";
-    if (!text.startsWith("/")) return;
+
+    // Handle non-command text as a search query
+    if (!text.startsWith("/")) {
+      if (text.trim().length > 0) {
+        await handleSearchText(chatId, userId, text);
+      }
+      return;
+    }
 
     const parts = text.split(" ");
     const command = parts[0].split("@")[0].toLowerCase();
@@ -422,7 +456,10 @@ export async function handleBotUpdate(update: any): Promise<void> {
         await handleHelpCommand(chatId);
         break;
       case "/vacancies":
-        await handleVacanciesCommand(chatId, userId);
+        await handleVacanciesCommand(chatId, userId, args || undefined);
+        break;
+      case "/search":
+        await handleSearchText(chatId, userId, args);
         break;
       case "/plans":
         await handlePlansCommand(chatId, userId);
@@ -431,7 +468,7 @@ export async function handleBotUpdate(update: any): Promise<void> {
         await handleProfileCommand(chatId, userId, firstName);
         break;
       default:
-        await sendMessage(chatId, "❓ Неизвестная команда. Используйте /help для списка команд.", {
+        await sendMessage(chatId, "❓ Неизвестная команда. Используйте /help для списка команд.\n\n💡 Или просто напишите что ищете, например: <i>Retention Manager</i>", {
           reply_markup: miniAppButton("📱 Открыть VacaBot"),
         });
     }
