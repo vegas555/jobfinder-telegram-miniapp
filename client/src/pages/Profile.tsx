@@ -371,6 +371,23 @@ export default function Profile() {
 
             <div className="divide-y divide-amber-100 dark:divide-amber-900/40">
               <div className="p-4">
+                <button
+                  onClick={() => navigate("/admin")}
+                  className="w-full flex items-center gap-3 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 rounded-xl px-4 py-3 transition-colors text-left"
+                  data-testid="btn-add-vacancy"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-amber-200 dark:bg-amber-800 flex items-center justify-center flex-shrink-0">
+                    <Plus size={20} className="text-amber-800 dark:text-amber-200" />
+                  </div>
+                  <div className="flex-1">
+                    <p className="font-semibold text-amber-900 dark:text-amber-100 text-sm">Добавить вакансию</p>
+                    <p className="text-xs text-amber-700 dark:text-amber-300 mt-0.5">Разместить вакансию вручную</p>
+                  </div>
+                  <ChevronRight size={16} className="text-amber-500 flex-shrink-0" />
+                </button>
+              </div>
+
+              <div className="p-4">
                 <div className="flex items-start gap-3">
                   <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 ${
                     maintenanceData?.enabled

@@ -6,5 +6,6 @@ requires-python = ">=3.11"
 dependencies = [
     "aiohttp>=3.13.3",
     "pyrogram>=2.0.106",
+    "qrcode>=8.2",
     "tgcrypto>=1.2.5",
 ]
