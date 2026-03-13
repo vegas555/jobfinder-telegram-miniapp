@@ -47,6 +47,28 @@ def show_qr(url: str):
     print("=" * 60)
 
 
+async def save_user_to_storage(app, user_id: int):
+    """Вручную сохраняем user_id в Pyrogram storage после raw авторизации."""
+    try:
+        await app.storage.user_id(user_id)
+        await app.storage.is_bot(False)
+    except Exception as e:
+        print(f"  (storage update: {e})")
+
+
+async def get_me_raw(app):
+    """Получаем данные пользователя через raw API."""
+    try:
+        users = await app.invoke(
+            functions.users.GetUsers(id=[raw_types.InputUserSelf()])
+        )
+        if users:
+            return users[0]
+    except Exception as e:
+        print(f"  (get_me_raw error: {e})")
+    return None
+
+
 async def main():
     api_id_str = os.environ.get("TELEGRAM_API_ID", "").strip()
     api_hash = os.environ.get("TELEGRAM_API_HASH", "").strip()
@@ -71,7 +93,7 @@ async def main():
         in_memory=True,
     )
 
-    authorized = asyncio.Event()
+    authorized_user = None  # будем хранить user из LoginTokenSuccess
     qr_update_event = asyncio.Event()
 
     @app.on_raw_update()
@@ -105,7 +127,7 @@ async def main():
         # Ждём либо обновления, либо истечения таймера
         remaining = max(0, deadline - int(time.time()))
         if remaining <= 0:
-            remaining = 5  # запрос обновления
+            remaining = 5
 
         try:
             await asyncio.wait_for(qr_update_event.wait(), timeout=remaining)
@@ -125,7 +147,9 @@ async def main():
 
             if isinstance(result2, raw_types.auth.LoginTokenSuccess):
                 print("\n✅ QR успешно отсканирован!")
-                authorized.set()
+                auth = result2.authorization
+                authorized_user = auth.user
+                await save_user_to_storage(app, authorized_user.id)
                 break
 
             elif isinstance(result2, raw_types.auth.LoginTokenMigrateTo):
@@ -136,7 +160,9 @@ async def main():
                 )
                 if isinstance(result2, raw_types.auth.LoginTokenSuccess):
                     print("\n✅ QR успешно отсканирован!")
-                    authorized.set()
+                    auth = result2.authorization
+                    authorized_user = auth.user
+                    await save_user_to_storage(app, authorized_user.id)
                     break
 
             elif isinstance(result2, raw_types.auth.LoginToken):
@@ -150,7 +176,11 @@ async def main():
             password = input("Пароль: ").strip()
             try:
                 await app.check_password(password)
-                authorized.set()
+                # После check_password получаем данные через raw
+                me_raw = await get_me_raw(app)
+                if me_raw:
+                    authorized_user = me_raw
+                    await save_user_to_storage(app, me_raw.id)
                 break
             except Exception as e:
                 print(f"❌ Неверный пароль: {e}")
@@ -166,7 +196,11 @@ async def main():
             err = str(e)
             if "AUTH_TOKEN_ALREADY_ACCEPTED" in err:
                 print("\n✅ QR успешно отсканирован!")
-                authorized.set()
+                # Получаем пользователя через raw API
+                me_raw = await get_me_raw(app)
+                if me_raw:
+                    authorized_user = me_raw
+                    await save_user_to_storage(app, me_raw.id)
                 break
             elif "AUTH_TOKEN_EXPIRED" in err:
                 # Запросим новый QR
@@ -187,13 +221,22 @@ async def main():
             else:
                 print(f"⚠️  {err}")
 
+    # Если нет authorized_user — пробуем получить через raw
+    if not authorized_user:
+        authorized_user = await get_me_raw(app)
+
     # Экспортируем сессию
     try:
-        me = await app.get_me()
         session_string = await app.export_session_string()
         await app.disconnect()
 
-        print(f"\n✅ Авторизован: {me.first_name} (@{me.username or 'нет username'})")
+        name = ""
+        username = ""
+        if authorized_user:
+            name = getattr(authorized_user, "first_name", "") or ""
+            username = getattr(authorized_user, "username", "") or ""
+
+        print(f"\n✅ Авторизован: {name} (@{username or 'нет username'})")
         print("\n" + "=" * 60)
         print("  Добавьте в Replit → Tools → Secrets:")
         print("  Ключ  : PYROGRAM_SESSION_STRING")
