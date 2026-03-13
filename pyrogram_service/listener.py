@@ -1,10 +1,8 @@
 """
-VacaBot — Pyrogram User Listener
-Слушает каналы из channels.txt, автоматически вступает в них,
+VacaBot — Pyrogram User Listener (Polling mode)
+Слушает каналы из channels.txt, периодически проверяет новые сообщения,
 пересылает новые посты в Express-сервер.
 Запуск: python3 pyrogram_service/listener.py
-Первый запуск: введите номер телефона и код подтверждения.
-Последующие запуски: сессия берётся из файла, вход автоматический.
 """
 
 import asyncio
@@ -13,12 +11,11 @@ import os
 import sys
 import signal
 import json
-import re
 from pathlib import Path
 
 try:
     import aiohttp
-    from pyrogram import Client, filters, idle
+    from pyrogram import Client
     from pyrogram.types import Message
     from pyrogram.errors import (
         FloodWait,
@@ -29,16 +26,12 @@ try:
         PeerIdInvalid,
         UsernameNotOccupied,
         UsernameInvalid,
-        SessionPasswordNeeded,
-        PhoneCodeInvalid,
-        PhoneCodeExpired,
     )
 except ImportError as e:
     print(f"[ERROR] Missing package: {e}")
     print("Run: pip install pyrogram tgcrypto aiohttp")
     sys.exit(1)
 
-# ── Logging ────────────────────────────────────────────────────────────────────
 logging.basicConfig(
     level=logging.INFO,
     format="[%(asctime)s] [%(levelname)s] %(message)s",
@@ -47,24 +40,20 @@ logging.basicConfig(
 )
 logger = logging.getLogger("vacabot.listener")
 
-# ── Paths ──────────────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).parent.parent
-SESSION_DIR = Path(__file__).parent / "session"
 CHANNELS_FILE = BASE_DIR / "channels.txt"
+STATE_FILE = Path(__file__).parent / "poll_state.json"
 
-# ── Config ─────────────────────────────────────────────────────────────────────
-RECONNECT_INITIAL_DELAY = 5
-RECONNECT_MAX_DELAY = 120
-JOIN_DELAY_BETWEEN = 1.5      # seconds between channel joins
-MIN_MESSAGE_LENGTH = 30        # ignore very short messages
-NOTIFY_TIMEOUT = 10            # seconds for HTTP notify timeout
+POLL_INTERVAL = 30
+JOIN_DELAY_BETWEEN = 1.5
+MIN_MESSAGE_LENGTH = 30
+NOTIFY_TIMEOUT = 10
+MESSAGES_PER_POLL = 5
 
 
-# ── channels.txt reader ────────────────────────────────────────────────────────
 def read_channels() -> list[str]:
-    """Read channels from channels.txt. Skip comments and blank lines."""
     if not CHANNELS_FILE.exists():
-        logger.warning(f"channels.txt not found at {CHANNELS_FILE}. Create it with one channel per line.")
+        logger.warning(f"channels.txt not found at {CHANNELS_FILE}")
         return []
     channels: list[str] = []
     with open(CHANNELS_FILE, encoding="utf-8") as f:
@@ -77,56 +66,51 @@ def read_channels() -> list[str]:
     return channels
 
 
-# ── Join helpers ───────────────────────────────────────────────────────────────
+def load_poll_state() -> dict[str, int]:
+    if STATE_FILE.exists():
+        try:
+            return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return {}
+
+
+def save_poll_state(state: dict[str, int]):
+    try:
+        STATE_FILE.write_text(json.dumps(state), encoding="utf-8")
+    except Exception as e:
+        logger.warning(f"[State] Cannot save: {e}")
+
+
 async def try_join(client: Client, channel: str) -> bool:
-    """
-    Try to join a single channel or follow an invite link.
-    Returns True if the client is now a member, False otherwise.
-    Never raises — just logs and returns.
-    """
     try:
         await client.join_chat(channel)
-        logger.info(f"[Join] ✅  Joined: {channel}")
+        logger.info(f"[Join] ✅ Joined: {channel}")
         return True
     except UserAlreadyParticipant:
         logger.info(f"[Join] Already member: {channel}")
         return True
     except FloodWait as e:
-        logger.warning(f"[Join] FloodWait {e.value}s for {channel} — waiting...")
+        logger.warning(f"[Join] FloodWait {e.value}s for {channel}")
         await asyncio.sleep(e.value + 1)
-        return await try_join(client, channel)           # retry after flood
+        return await try_join(client, channel)
     except ChannelPrivate:
-        logger.warning(f"[Join] ❌  Private channel (not accessible): {channel}")
+        logger.warning(f"[Join] ❌ Private: {channel}")
         return False
     except InviteHashExpired:
-        logger.warning(f"[Join] ❌  Invite link expired: {channel}")
+        logger.warning(f"[Join] ❌ Invite expired: {channel}")
         return False
     except (PeerIdInvalid, UsernameNotOccupied, UsernameInvalid):
-        logger.warning(f"[Join] ❌  Not found: {channel}")
+        logger.warning(f"[Join] ❌ Not found: {channel}")
         return False
     except ChatAdminRequired:
-        logger.warning(f"[Join] ❌  Admin required to join: {channel}")
+        logger.warning(f"[Join] ❌ Admin required: {channel}")
         return False
     except Exception as e:
-        logger.warning(f"[Join] ❌  Unexpected error for {channel}: {e}")
+        logger.warning(f"[Join] ❌ Error for {channel}: {e}")
         return False
 
 
-async def join_all(client: Client, channels: list[str]) -> None:
-    """Join every channel in the list sequentially with a small delay."""
-    if not channels:
-        return
-    joined = 0
-    for idx, ch in enumerate(channels):
-        ok = await try_join(client, ch)
-        if ok:
-            joined += 1
-        if idx < len(channels) - 1:
-            await asyncio.sleep(JOIN_DELAY_BETWEEN)
-    logger.info(f"[Join] Result: {joined}/{len(channels)} channels accessible")
-
-
-# ── Express notifier ───────────────────────────────────────────────────────────
 _http_session: aiohttp.ClientSession | None = None
 
 
@@ -138,12 +122,12 @@ async def get_http() -> aiohttp.ClientSession:
     return _http_session
 
 
-async def notify_express(payload: dict) -> None:
-    """Forward event to Express. Best-effort: never raises."""
+async def notify_express(payload: dict) -> bool:
     express_url = os.environ.get("PYROGRAM_EXPRESS_URL", "http://localhost:5000")
     internal_key = os.environ.get("PYROGRAM_INTERNAL_KEY", "")
     if not internal_key:
-        return
+        logger.warning("[Notify] PYROGRAM_INTERNAL_KEY not set — skipping")
+        return False
     try:
         session = await get_http()
         async with session.post(
@@ -155,28 +139,77 @@ async def notify_express(payload: dict) -> None:
             },
             timeout=aiohttp.ClientTimeout(total=NOTIFY_TIMEOUT),
         ) as resp:
-            if resp.status not in (200, 201):
+            if resp.status in (200, 201):
+                return True
+            else:
                 body = await resp.text()
-                logger.debug(f"[Notify] Express returned {resp.status}: {body[:120]}")
+                logger.warning(f"[Notify] Express {resp.status}: {body[:200]}")
+                return False
     except aiohttp.ClientConnectorError:
-        logger.debug("[Notify] Express unreachable — skipping")
+        logger.warning("[Notify] Express unreachable")
+        return False
     except asyncio.TimeoutError:
-        logger.debug("[Notify] Express timeout — skipping")
+        logger.warning("[Notify] Express timeout")
+        return False
     except Exception as e:
-        logger.debug(f"[Notify] Error: {e}")
+        logger.warning(f"[Notify] Error: {e}")
+        return False
 
 
-# ── Main listener ──────────────────────────────────────────────────────────────
+async def poll_channel(app: Client, chat_id: int, chat_title: str, chat_username: str | None, last_msg_id: int) -> int:
+    """Poll a single channel for new messages. Returns the new last_msg_id."""
+    new_last = last_msg_id
+    new_messages: list[Message] = []
+
+    try:
+        async for msg in app.get_chat_history(chat_id, limit=MESSAGES_PER_POLL):
+            if msg.id <= last_msg_id:
+                break
+            new_messages.append(msg)
+            if msg.id > new_last:
+                new_last = msg.id
+    except FloodWait as e:
+        logger.warning(f"[Poll] FloodWait {e.value}s for {chat_title}")
+        await asyncio.sleep(e.value + 1)
+        return last_msg_id
+    except Exception as e:
+        logger.warning(f"[Poll] Error reading {chat_title}: {e}")
+        return last_msg_id
+
+    new_messages.reverse()
+
+    for msg in new_messages:
+        text = (msg.text or msg.caption or "").strip()
+        if len(text) < MIN_MESSAGE_LENGTH:
+            continue
+
+        preview = text[:100].replace("\n", " ")
+        logger.info(f"[NEW] {chat_title}: {preview}…")
+
+        await notify_express({
+            "type": "message",
+            "data": {
+                "channelId": str(chat_id),
+                "channelName": chat_title,
+                "channelUsername": chat_username,
+                "messageId": msg.id,
+                "text": text,
+            },
+        })
+
+    return new_last
+
+
 async def run() -> None:
     api_id_str = os.environ.get("TELEGRAM_API_ID")
     api_hash = os.environ.get("TELEGRAM_API_HASH")
     session_string = os.environ.get("PYROGRAM_SESSION_STRING", "").strip()
 
     if not api_id_str:
-        logger.error("TELEGRAM_API_ID env var is not set")
+        logger.error("TELEGRAM_API_ID not set")
         sys.exit(1)
     if not api_hash:
-        logger.error("TELEGRAM_API_HASH env var is not set")
+        logger.error("TELEGRAM_API_HASH not set")
         sys.exit(1)
 
     try:
@@ -185,160 +218,125 @@ async def run() -> None:
         logger.error(f"TELEGRAM_API_ID must be a number, got: {api_id_str!r}")
         sys.exit(1)
 
-    SESSION_DIR.mkdir(parents=True, exist_ok=True)
-    session_path = str(SESSION_DIR / "vacabot_user")
-
-    # Always try string session first, fall back to file session
     use_string_session = bool(session_string)
     if use_string_session:
         logger.info("[Pyrogram] Using PYROGRAM_SESSION_STRING")
     else:
         logger.info("[Pyrogram] No session string — will use file session")
 
-    reconnect_delay = RECONNECT_INITIAL_DELAY
+    app = Client(
+        name="vacabot_listener",
+        api_id=api_id,
+        api_hash=api_hash,
+        session_string=session_string if use_string_session else None,
+    ) if use_string_session else Client(
+        name=str(Path(__file__).parent / "session" / "vacabot_user"),
+        api_id=api_id,
+        api_hash=api_hash,
+    )
 
-    while True:
+    logger.info("[Pyrogram] Connecting...")
+    await app.start()
+    me = await app.get_me()
+    logger.info(f"[Pyrogram] ✅ Connected as: {me.first_name} (@{me.username or 'no username'}, ID: {me.id})")
+
+    await notify_express({
+        "type": "status",
+        "data": {"connected": True, "userId": me.id, "name": me.username},
+    })
+
+    channels = read_channels()
+    resolved: list[dict] = []
+
+    for idx, ch in enumerate(channels):
+        ok = await try_join(app, ch)
+        if ok:
+            try:
+                chat = await app.get_chat(ch)
+                resolved.append({
+                    "id": chat.id,
+                    "title": chat.title or str(chat.id),
+                    "username": chat.username,
+                })
+                logger.info(f"[Peer] Cached: {chat.title} (ID: {chat.id})")
+            except Exception as e:
+                logger.warning(f"[Peer] Cannot resolve {ch}: {e}")
+        if idx < len(channels) - 1:
+            await asyncio.sleep(JOIN_DELAY_BETWEEN)
+
+    logger.info(f"[Join] Result: {len(resolved)}/{len(channels)} channels accessible")
+
+    if not resolved:
+        logger.error("[Pyrogram] No channels accessible — exiting")
+        await app.stop()
+        return
+
+    poll_state = load_poll_state()
+
+    for ch in resolved:
+        cid_str = str(ch["id"])
+        if cid_str not in poll_state:
+            try:
+                async for msg in app.get_chat_history(ch["id"], limit=1):
+                    poll_state[cid_str] = msg.id
+                    logger.info(f"[Init] {ch['title']}: last_msg_id = {msg.id}")
+            except Exception as e:
+                poll_state[cid_str] = 0
+                logger.warning(f"[Init] Cannot read {ch['title']}: {e}")
+
+    save_poll_state(poll_state)
+
+    logger.info(f"[Pyrogram] 🔄 Polling {len(resolved)} channel(s) every {POLL_INTERVAL}s. Press Ctrl+C to stop.")
+
+    shutdown = asyncio.Event()
+
+    def handle_signal():
+        logger.info("[Pyrogram] Shutdown requested")
+        shutdown.set()
+
+    loop = asyncio.get_event_loop()
+    for sig in (signal.SIGINT, signal.SIGTERM):
         try:
-            app = Client(
-                name="vacabot_listener",
-                api_id=api_id,
-                api_hash=api_hash,
-                session_string=session_string if use_string_session else None,
-            ) if use_string_session else Client(
-                name=session_path,
-                api_id=api_id,
-                api_hash=api_hash,
-            )
+            loop.add_signal_handler(sig, handle_signal)
+        except NotImplementedError:
+            pass
 
-            # ── Message handler ───────────────────────────────────────────────
-            @app.on_message(filters.channel & ~filters.service)
-            async def on_post(_client: Client, message: Message) -> None:
-                try:
-                    chat = message.chat
-                    text = (message.text or message.caption or "").strip()
-                    if len(text) < MIN_MESSAGE_LENGTH:
-                        return
-
-                    channel_name = chat.title or str(chat.id)
-                    preview = text[:100].replace("\n", " ")
-                    logger.info(f"[MSG] {channel_name}: {preview}…")
-
-                    await notify_express({
-                        "type": "message",
-                        "data": {
-                            "channelId": str(chat.id),
-                            "channelName": channel_name,
-                            "channelUsername": chat.username,
-                            "messageId": message.id,
-                            "text": text,
-                        },
-                    })
-                except Exception as exc:
-                    logger.error(f"[Handler] Error: {exc}")
-
-            # ── Start client ──────────────────────────────────────────────────
-            logger.info("[Pyrogram] Connecting...")
-            try:
-                await app.start()
-            except Exception as e:
-                logger.error(f"[Pyrogram] Failed to start: {e!r}")
-                raise
-            
-            try:
-                me = await app.get_me()
-            except Exception as e:
-                logger.error(f"[Pyrogram] Failed to get_me(): {e!r}")
-                raise
-                
-            logger.info(
-                f"[Pyrogram] ✅  Connected as: {me.first_name}"
-                f" (@{me.username or 'no username'}, ID: {me.id})"
-            )
-
-            # Notify Express that we're connected
-            await notify_express({
-                "type": "status",
-                "data": {"connected": True, "userId": me.id, "name": me.username},
-            })
-
-            # Reset backoff on successful connection
-            reconnect_delay = RECONNECT_INITIAL_DELAY
-
-            # Join all channels from channels.txt
-            channels = read_channels()
-            try:
-                await join_all(app, channels)
-            except Exception as e:
-                logger.error(f"[Pyrogram] Failed to join channels: {e!r}")
-                raise
-
-            logger.info(
-                f"[Pyrogram] 🎧  Listening for messages from {len(channels)} channel(s). "
-                "Press Ctrl+C to stop."
-            )
-
-            # Wait until cancelled
-            try:
-                await idle()
-            except Exception as e:
-                logger.error(f"[Pyrogram] Error during idle: {e!r}")
-                raise
-
-        except (KeyboardInterrupt, asyncio.CancelledError, SystemExit):
-            logger.info("[Pyrogram] Shutdown requested — exiting.")
+    poll_count = 0
+    while not shutdown.is_set():
+        try:
+            await asyncio.wait_for(shutdown.wait(), timeout=POLL_INTERVAL)
             break
+        except asyncio.TimeoutError:
+            pass
 
-        except FloodWait as e:
-            logger.warning(f"[Pyrogram] FloodWait {e.value}s — waiting...")
-            await asyncio.sleep(e.value + 2)
-            # Don't increase reconnect_delay for FloodWait
+        poll_count += 1
+        total_new = 0
+        for ch in resolved:
+            cid_str = str(ch["id"])
+            last_id = poll_state.get(cid_str, 0)
+            new_last = await poll_channel(app, ch["id"], ch["title"], ch.get("username"), last_id)
+            if new_last > last_id:
+                total_new += (new_last - last_id)
+                poll_state[cid_str] = new_last
 
-        except Exception as exc:
-            import traceback
-            logger.error(
-                f"[Pyrogram] Unexpected error: {exc!r}"
-            )
-            logger.error(f"[Pyrogram] Traceback: {traceback.format_exc()}")
-            logger.error(
-                f"[Pyrogram] Reconnecting in {reconnect_delay}s..."
-            )
-            await asyncio.sleep(reconnect_delay)
-            reconnect_delay = min(reconnect_delay * 2, RECONNECT_MAX_DELAY)
+        if total_new > 0:
+            save_poll_state(poll_state)
+            logger.info(f"[Poll #{poll_count}] Found ~{total_new} new message(s)")
+        else:
+            if poll_count % 10 == 0:
+                logger.info(f"[Poll #{poll_count}] No new messages (heartbeat)")
 
-        finally:
-            # Try to stop cleanly — ignore errors during teardown
-            try:
-                if app.is_connected:
-                    await app.stop()
-                    logger.info("[Pyrogram] Disconnected cleanly")
-            except Exception:
-                pass
+    logger.info("[Pyrogram] Shutting down...")
+    try:
+        await app.stop()
+        logger.info("[Pyrogram] Disconnected cleanly")
+    except Exception:
+        pass
 
-    # Close shared HTTP session
     global _http_session
     if _http_session and not _http_session.closed:
         await _http_session.close()
 
 
-# ── Entry point ────────────────────────────────────────────────────────────────
 if __name__ == "__main__":
-    loop = asyncio.new_event_loop()
-    asyncio.set_event_loop(loop)
-
-    def _shutdown(sig_name: str) -> None:
-        logger.info(f"[Pyrogram] Signal {sig_name} received — shutting down...")
-        for task in asyncio.all_tasks(loop):
-            task.cancel()
-
-    for _sig in (signal.SIGINT, signal.SIGTERM):
-        try:
-            loop.add_signal_handler(_sig, lambda s=_sig.name: _shutdown(s))
-        except NotImplementedError:
-            pass  # Windows doesn't support add_signal_handler
-
-    try:
-        loop.run_until_complete(run())
-    except (KeyboardInterrupt, asyncio.CancelledError):
-        pass
-    finally:
-        loop.close()
+    asyncio.run(run())
