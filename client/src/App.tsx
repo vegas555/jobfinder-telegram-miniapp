@@ -38,7 +38,8 @@ function Router() {
   const { data: maintenance } = useQuery<{ enabled: boolean; message: string }>({
     queryKey: ["/api/maintenance"],
     queryFn: () => fetch("/api/maintenance").then(r => r.json()),
-    refetchInterval: 30000,
+    refetchInterval: 90000,
+    staleTime: 60000,
   });
 
   const isAdmin = dbUser?.isAdmin === true;

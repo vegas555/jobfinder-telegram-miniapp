@@ -54,7 +54,8 @@ export default function Profile() {
     queryKey: ["/api/pyrogram/status"],
     queryFn: () => fetch(`/api/pyrogram/status?telegramId=${telegramId}`).then(r => r.json()),
     enabled: isAdmin && !!telegramId,
-    refetchInterval: 30000,
+    refetchInterval: 60000,
+    staleTime: 30000,
   });
 
   const toggleMaintenance = useMutation({
@@ -479,9 +480,17 @@ export default function Profile() {
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
                           <div className="text-right mr-1">
-                            <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{ch.totalParsed || 0} сооб.</p>
-                            {(ch.totalSpamFiltered || 0) > 0 && (
-                              <p className="text-[10px] text-red-400">{ch.totalSpamFiltered} спам</p>
+                            {(ch.totalParsed || 0) > 0 ? (
+                              <>
+                                <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                                  {Math.max(0, (ch.totalParsed || 0) - (ch.totalSpamFiltered || 0))} вак.
+                                </p>
+                                {(ch.totalSpamFiltered || 0) > 0 && (
+                                  <p className="text-[10px] text-red-400">{ch.totalSpamFiltered} спам</p>
+                                )}
+                              </>
+                            ) : (
+                              <p className="text-[11px] text-zinc-400 dark:text-zinc-500">нет данных</p>
                             )}
                           </div>
                           <Switch

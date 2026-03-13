@@ -7,8 +7,15 @@ const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const API_BASE = `https://api.telegram.org/bot${BOT_TOKEN}`;
 
 function getAppUrl(): string {
-  const domain = process.env.REPLIT_DOMAINS || "localhost:5000";
-  return `https://${domain}`;
+  // Explicit override for deployed app URL
+  if (process.env.WEBAPP_URL) return process.env.WEBAPP_URL;
+  // Pick the first non-dev domain (production), or fall back to first available
+  const domains = (process.env.REPLIT_DOMAINS || "localhost:5000")
+    .split(",")
+    .map(d => d.trim())
+    .filter(Boolean);
+  const prodDomain = domains.find(d => !d.includes("picard.replit.dev") && !d.includes("localhost")) || domains[0];
+  return `https://${prodDomain || "localhost:5000"}`;
 }
 
 async function telegramApi(method: string, params: Record<string, any> = {}): Promise<any> {
@@ -34,19 +41,23 @@ async function telegramApi(method: string, params: Record<string, any> = {}): Pr
 }
 
 export async function setupWebhook(): Promise<void> {
-  const domain = process.env.REPLIT_DOMAINS;
-  if (!domain || !BOT_TOKEN) {
+  const domains = (process.env.REPLIT_DOMAINS || "").split(",").map(d => d.trim()).filter(Boolean);
+  const currentDomain = domains[0];
+  if (!currentDomain || !BOT_TOKEN) {
     console.log("[Bot] Webhook setup skipped (no domain or token)");
     return;
   }
-  const webhookUrl = `https://${domain}/api/webhook/telegram`;
+
+  const webhookUrl = `https://${currentDomain}/api/webhook/telegram`;
+  const appUrl = getAppUrl();
+
   const result = await telegramApi("setWebhook", {
     url: webhookUrl,
     allowed_updates: ["message", "callback_query", "pre_checkout_query", "channel_post"],
     drop_pending_updates: false,
   });
   if (result.ok) {
-    console.log(`[Bot] ✓ Webhook registered: ${webhookUrl}`);
+    console.log(`[Bot] ✓ Webhook: ${webhookUrl}`);
   } else {
     console.error(`[Bot] Webhook setup failed: ${result.description}`);
   }
@@ -66,11 +77,17 @@ export async function setupWebhook(): Promise<void> {
     menu_button: {
       type: "web_app",
       text: "🔍 VacaBot",
-      web_app: { url: getAppUrl() },
+      web_app: { url: appUrl },
     },
   });
 
+  console.log(`[Bot] ✓ Mini App URL: ${appUrl}`);
   console.log("[Bot] ✓ Commands and menu button set");
+  if (process.env.WEBAPP_URL) {
+    console.log("[Bot] ✓ Using WEBAPP_URL env override for Mini App");
+  } else if (appUrl.includes("picard.replit.dev")) {
+    console.warn("[Bot] ⚠ Mini App using dev URL — set WEBAPP_URL secret to your deployed domain for 24/7 access");
+  }
 }
 
 async function sendMessage(
