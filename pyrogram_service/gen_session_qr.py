@@ -79,7 +79,8 @@ async def main():
         if isinstance(update, raw_types.UpdateLoginToken):
             qr_update_event.set()
 
-    await app.start()
+    # Только подключаемся (БЕЗ start() — иначе запросит номер телефона!)
+    await app.connect()
 
     # Первичный запрос токена
     result = await app.invoke(
@@ -92,7 +93,7 @@ async def main():
 
     if not isinstance(result, raw_types.auth.LoginToken):
         print(f"❌ Неожиданный ответ: {type(result)}")
-        await app.stop()
+        await app.disconnect()
         return
 
     show_qr(token_to_url(result.token))
@@ -153,12 +154,12 @@ async def main():
                 break
             except Exception as e:
                 print(f"❌ Неверный пароль: {e}")
-                await app.stop()
+                await app.disconnect()
                 return
 
         except KeyboardInterrupt:
             print("\n🛑 Прервано пользователем")
-            await app.stop()
+            await app.disconnect()
             return
 
         except Exception as e:
@@ -190,7 +191,7 @@ async def main():
     try:
         me = await app.get_me()
         session_string = await app.export_session_string()
-        await app.stop()
+        await app.disconnect()
 
         print(f"\n✅ Авторизован: {me.first_name} (@{me.username or 'нет username'})")
         print("\n" + "=" * 60)
@@ -205,7 +206,7 @@ async def main():
     except Exception as e:
         print(f"❌ Ошибка экспорта сессии: {e}")
         try:
-            await app.stop()
+            await app.disconnect()
         except Exception:
             pass
 
