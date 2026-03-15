@@ -44,12 +44,17 @@ export async function registerRoutes(
       await storage.incrementVacancyViews(id);
 
       const telegramId = req.query.telegramId as string | undefined;
+      const ADMIN_TELEGRAM_IDS = ["7085470065", "alexastin_admin"];
       let hasAccess = false;
       if (telegramId) {
-        const user = await storage.getUserByTelegramId(telegramId);
-        if (user && (user.planId === "basic" || user.planId === "pro")) {
-          if (user.planExpiresAt && new Date(user.planExpiresAt) > new Date()) {
-            hasAccess = true;
+        if (ADMIN_TELEGRAM_IDS.includes(telegramId)) {
+          hasAccess = true;
+        } else {
+          const user = await storage.getUserByTelegramId(telegramId);
+          if (user && (user.planId === "basic" || user.planId === "pro")) {
+            if (user.planExpiresAt && new Date(user.planExpiresAt) > new Date()) {
+              hasAccess = true;
+            }
           }
         }
       }

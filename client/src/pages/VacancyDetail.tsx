@@ -26,11 +26,15 @@ export default function VacancyDetail() {
   const { dbUser, tgUser } = useTelegramContext();
   const { toast } = useToast();
 
-  const telegramId = tgUser?.id;
+  const telegramId = dbUser?.telegramId || tgUser?.id?.toString();
 
-  const { data: vacancy, isLoading } = useQuery<Vacancy>({
+  const { data: vacancy, isLoading } = useQuery<Vacancy | null>({
     queryKey: [`/api/vacancies/${params.id}`, telegramId],
-    queryFn: () => fetch(`/api/vacancies/${params.id}?telegramId=${telegramId || ""}`).then(r => r.json()),
+    queryFn: async () => {
+      const res = await fetch(`/api/vacancies/${params.id}?telegramId=${telegramId || ""}`);
+      if (!res.ok) return null;
+      return res.json();
+    },
     enabled: !!params.id,
   });
   const { data: savedData } = useQuery<{ isSaved: boolean }>({
