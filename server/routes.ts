@@ -14,6 +14,7 @@ export async function registerRoutes(
 ): Promise<Server> {
   if (process.env.NODE_ENV === "production") {
     storage.cleanupSeedVacancies().catch(e => console.error("[Cleanup] Error:", e));
+    storage.ensureVipUsers().catch(e => console.error("[VIP] Error:", e));
   }
   seedPopularChannels().catch(e => console.error("[SeedChannels] Error:", e));
 
@@ -312,16 +313,19 @@ export async function registerRoutes(
         const text = post.text || post.caption || "";
 
         if (text && chat.type === "channel") {
+          // On dev: skip local notifications (real users live in production DB)
+          const isDevEnv = process.env.NODE_ENV !== "production";
           const result = await processIncomingMessage(
             String(chat.id),
             chat.title || "Unknown Channel",
             chat.username || null,
             post.message_id,
             text,
+            isDevEnv,
           );
           console.log(`[Parser] Channel ${chat.title}: ${result.isSpam ? "SPAM" : result.created ? "NEW VACANCY" : "SKIPPED"} — ${result.reason || ""}`);
 
-          if (result.created && process.env.NODE_ENV !== "production") {
+          if (result.created && isDevEnv) {
             forwardEventToProduction({
               type: "message",
               data: {
@@ -330,7 +334,7 @@ export async function registerRoutes(
                 channelUsername: chat.username || null,
                 messageId: post.message_id,
                 text,
-                skipNotify: true,
+                skipNotify: false,
               },
             }).catch(() => {});
           }
@@ -390,7 +394,7 @@ export async function registerRoutes(
       const resp = await fetch(`${prodUrl}/api/pyrogram/event`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Internal-Key": internalKey },
-        body: JSON.stringify({ ...body, data: { ...body.data, skipNotify: true } }),
+        body: JSON.stringify(body),
         signal: AbortSignal.timeout(10000),
       });
       console.log(`[Forward] Production sync: ${resp.status}`);
@@ -411,10 +415,18 @@ export async function registerRoutes(
 
       if (type === "message") {
         const { channelId, channelName, channelUsername, messageId, text, skipNotify } = data;
-        const result = await processIncomingMessage(channelId, channelName, channelUsername || null, messageId, text, skipNotify === true);
+        // On dev: always skip local notifications — real users are in production DB.
+        // On production: respect the skipNotify flag from the caller.
+        const isDevEnv = process.env.NODE_ENV !== "production";
+        const effectiveSkipNotify = isDevEnv ? true : (skipNotify === true);
+        const result = await processIncomingMessage(channelId, channelName, channelUsername || null, messageId, text, effectiveSkipNotify);
 
-        if (process.env.NODE_ENV !== "production" && !skipNotify) {
-          forwardEventToProduction(req.body).catch(() => {});
+        // Forward new vacancies from dev to production (with notifications enabled)
+        if (result.created && isDevEnv && !skipNotify) {
+          forwardEventToProduction({
+            type: "message",
+            data: { channelId, channelName, channelUsername, messageId, text, skipNotify: false },
+          }).catch(() => {});
         }
 
         return res.json({ ok: true, result });

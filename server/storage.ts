@@ -50,6 +50,7 @@ export interface IStorage {
   getRecentParsedMessages(channelId: string, limit: number): Promise<ParsedMessage[]>;
 
   getStarsRevenue(): Promise<{ today: number; week: number; month: number; allTime: number; totalTransactions: number }>;
+  ensureVipUsers(): Promise<void>;
 
   seedData(): Promise<void>;
 }
@@ -319,6 +320,36 @@ export class DatabaseStorage implements IStorage {
       }
     }
     return { today, week, month, allTime, totalTransactions: paidSubs.length };
+  }
+
+  async ensureVipUsers(): Promise<void> {
+    const proExpiry = new Date("2099-12-31T23:59:59Z");
+    const vipUsers = [
+      { telegramId: "7085470065", username: "alexastin", firstName: "Алекс", isAdmin: true },
+      { telegramId: "462656570", username: "rina_shat", firstName: "Рина", isAdmin: false },
+    ];
+    for (const u of vipUsers) {
+      try {
+        const existing = await this.getUserByTelegramId(u.telegramId);
+        if (existing) {
+          await db.update(users)
+            .set({ planId: "pro", planExpiresAt: proExpiry, isAdmin: u.isAdmin })
+            .where(eq(users.telegramId, u.telegramId));
+        } else {
+          await db.insert(users).values({
+            telegramId: u.telegramId,
+            username: u.username,
+            firstName: u.firstName,
+            planId: "pro",
+            planExpiresAt: proExpiry,
+            isAdmin: u.isAdmin,
+          });
+        }
+        console.log(`[VIP] Ensured Pro plan for @${u.username}`);
+      } catch (e) {
+        console.error(`[VIP] Failed to ensure plan for @${u.username}:`, e);
+      }
+    }
   }
 
   async seedData(): Promise<void> {
