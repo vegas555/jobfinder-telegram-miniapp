@@ -3,7 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import {
   Crown, Star, ChevronRight, Bookmark, Award, Settings, AlertTriangle, CheckCircle,
-  Plus, Trash2, Radio, RefreshCw, Hash, Users
+  Plus, Trash2, Radio, RefreshCw, Hash, Users, TrendingUp
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +45,13 @@ export default function Profile() {
     queryKey: ["/api/maintenance"],
     queryFn: () => fetch("/api/maintenance").then(r => r.json()),
     enabled: isAdmin,
+  });
+
+  const { data: starsRevenue } = useQuery<{ today: number; week: number; month: number; allTime: number; totalTransactions: number }>({
+    queryKey: ["/api/admin/stars-revenue", telegramId],
+    queryFn: () => fetch(`/api/admin/stars-revenue?telegramId=${telegramId}`).then(r => r.json()),
+    enabled: isAdmin && !!telegramId,
+    refetchInterval: 60000,
   });
 
   const { data: pyrogramStatus, refetch: refetchChannels, isRefetching: isRefetchingChannels } = useQuery<{
@@ -416,6 +423,31 @@ export default function Profile() {
                     data-testid="switch-maintenance"
                     className="flex-shrink-0"
                   />
+                </div>
+              </div>
+
+              <div className="p-4 space-y-3" data-testid="admin-stars-revenue">
+                <div className="flex items-center gap-2 mb-2">
+                  <TrendingUp size={15} className="text-amber-600 dark:text-amber-400" />
+                  <span className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm">Доход Stars</span>
+                  <span className="ml-auto text-[10px] font-bold bg-amber-100 dark:bg-amber-900/50 text-amber-700 dark:text-amber-300 px-1.5 py-0.5 rounded-full">
+                    {starsRevenue?.totalTransactions ?? 0} оплат
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { label: "Сегодня", value: starsRevenue?.today ?? 0 },
+                    { label: "Неделя", value: starsRevenue?.week ?? 0 },
+                    { label: "Месяц", value: starsRevenue?.month ?? 0 },
+                    { label: "Всё время", value: starsRevenue?.allTime ?? 0 },
+                  ].map(({ label, value }) => (
+                    <div key={label} className="bg-amber-50 dark:bg-amber-950/30 rounded-xl px-3 py-2.5 text-center" data-testid={`stars-revenue-${label}`}>
+                      <p className="text-[11px] text-amber-600 dark:text-amber-400 font-medium">{label}</p>
+                      <p className="text-lg font-bold text-amber-900 dark:text-amber-100 mt-0.5">
+                        ⭐ {value.toLocaleString("ru-RU")}
+                      </p>
+                    </div>
+                  ))}
                 </div>
               </div>
 

@@ -637,6 +637,19 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/admin/stars-revenue", async (req, res) => {
+    try {
+      const { telegramId } = req.query;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user?.isAdmin) return res.status(403).json({ error: "Admin access required" });
+      const revenue = await storage.getStarsRevenue();
+      res.json(revenue);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch revenue" });
+    }
+  });
+
   app.get("/api/maintenance", (_req, res) => {
     res.json({ enabled: isMaintenanceEnabled(), message: MAINTENANCE_MESSAGE });
   });

@@ -49,6 +49,8 @@ export interface IStorage {
   createParsedMessage(msg: InsertParsedMessage): Promise<ParsedMessage>;
   getRecentParsedMessages(channelId: string, limit: number): Promise<ParsedMessage[]>;
 
+  getStarsRevenue(): Promise<{ today: number; week: number; month: number; allTime: number; totalTransactions: number }>;
+
   seedData(): Promise<void>;
 }
 
@@ -290,6 +292,33 @@ export class DatabaseStorage implements IStorage {
       .where(eq(parsedMessages.channelId, channelId))
       .orderBy(desc(parsedMessages.processedAt))
       .limit(limit);
+  }
+
+  async getStarsRevenue(): Promise<{ today: number; week: number; month: number; allTime: number; totalTransactions: number }> {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const weekStart = new Date(todayStart);
+    weekStart.setDate(weekStart.getDate() - 7);
+    const monthStart = new Date(todayStart);
+    monthStart.setDate(monthStart.getDate() - 30);
+
+    const paidSubs = await db
+      .select({ starsAmount: subscriptions.starsAmount, createdAt: subscriptions.createdAt })
+      .from(subscriptions)
+      .where(eq(subscriptions.status, "paid"));
+
+    let today = 0, week = 0, month = 0, allTime = 0;
+    for (const s of paidSubs) {
+      const amt = s.starsAmount;
+      const date = s.createdAt ? new Date(s.createdAt) : null;
+      allTime += amt;
+      if (date) {
+        if (date >= todayStart) today += amt;
+        if (date >= weekStart) week += amt;
+        if (date >= monthStart) month += amt;
+      }
+    }
+    return { today, week, month, allTime, totalTransactions: paidSubs.length };
   }
 
   async seedData(): Promise<void> {
