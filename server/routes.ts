@@ -73,7 +73,8 @@ export async function registerRoutes(
       const { telegramId, username, firstName, lastName, photoUrl } = req.body;
       if (!telegramId) return res.status(400).json({ error: "telegramId required" });
 
-      const isAdminUser = username === "alexastin";
+      // @alexastin: Telegram ID 7085470065, username "alexastin"
+      const isAdminUser = username === "alexastin" || telegramId === "7085470065" || telegramId === 7085470065;
       const adminProExpiry = new Date("2099-12-31");
 
       let user = await storage.getUserByTelegramId(String(telegramId));
