@@ -437,7 +437,7 @@ export async function registerRoutes(
         const user = await storage.getUserByTelegramId(String(telegramId));
         if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
       }
-      res.json({ running: true, channels: await storage.getAllChannels() });
+      res.json({ running: true, channels: await storage.getAllChannelsWithVacancyCounts() });
     } catch (e) {
       res.status(500).json({ error: "Failed to get status" });
     }

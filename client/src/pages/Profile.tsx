@@ -480,10 +480,10 @@ export default function Profile() {
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
                           <div className="text-right mr-1">
-                            {(ch.totalParsed || 0) > 0 ? (
+                            {(ch as any).vacancyCount !== undefined ? (
                               <>
                                 <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                                  {Math.max(0, (ch.totalParsed || 0) - (ch.totalSpamFiltered || 0))} вак.
+                                  {(ch as any).vacancyCount} вак.
                                 </p>
                                 {(ch.totalSpamFiltered || 0) > 0 && (
                                   <p className="text-[10px] text-red-400">{ch.totalSpamFiltered} спам</p>

@@ -202,6 +202,29 @@ export class DatabaseStorage implements IStorage {
     return db.select().from(channels).orderBy(desc(channels.addedAt));
   }
 
+  async getChannelWithVacancyCount(channelId: string): Promise<{ channel: Channel; vacancyCount: number } | undefined> {
+    const channel = await this.getChannelById(channelId);
+    if (!channel) return undefined;
+    const [{ count }] = await db
+      .select({ count: sql<number>`CAST(COUNT(*) AS INTEGER)` })
+      .from(vacancies)
+      .where(eq(vacancies.sourceChannel, channelId));
+    return { channel, vacancyCount: count || 0 };
+  }
+
+  async getAllChannelsWithVacancyCounts(): Promise<Array<Channel & { vacancyCount: number }>> {
+    const channelList = await this.getAllChannels();
+    const counts: Record<string, number> = {};
+    const result = await db
+      .select({ channelId: vacancies.sourceChannel, count: sql<number>`CAST(COUNT(*) AS INTEGER)` })
+      .from(vacancies)
+      .groupBy(vacancies.sourceChannel);
+    result.forEach(r => {
+      if (r.channelId) counts[r.channelId] = r.count || 0;
+    });
+    return channelList.map(ch => ({ ...ch, vacancyCount: counts[ch.channelId] || 0 }));
+  }
+
   async getChannelById(channelId: string): Promise<Channel | undefined> {
     const [channel] = await db.select().from(channels).where(eq(channels.channelId, channelId));
     return channel;
