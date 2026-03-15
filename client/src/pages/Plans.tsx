@@ -216,7 +216,7 @@ export default function Plans() {
         <div className="bg-zinc-100 dark:bg-zinc-800 rounded-2xl p-4 text-center">
           <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
             Оплата производится через Telegram Stars. Подписка не продлевается автоматически.
-            Базовый — <strong>250 Stars на 7 дней</strong>. Про — <strong>800 Stars на 30 дней</strong>.
+            Базовый — <strong>250 Stars на 7 дней</strong>. Про — <strong>1300 Stars на 30 дней</strong>.
             Stars можно купить в приложении Telegram.
           </p>
         </div>
