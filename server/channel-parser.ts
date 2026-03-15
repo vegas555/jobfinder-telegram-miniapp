@@ -14,6 +14,7 @@ export async function parseChannelMessage(
   channelId: string,
   messageId: number,
   messageText: string,
+  skipNotify: boolean = false,
 ): Promise<{ created: boolean; isSpam: boolean; reason?: string }> {
   const existing = await storage.getParsedMessage(channelId, messageId);
   if (existing) {
@@ -101,7 +102,9 @@ export async function parseChannelMessage(
   await storage.incrementChannelParsedCount(channelId);
   await storage.updateChannelLastMessageId(channelId, messageId);
 
-  notifyProUsers(vacancy).catch(e => console.error("[Parser] notifyProUsers error:", e));
+  if (!skipNotify) {
+    notifyProUsers(vacancy).catch(e => console.error("[Parser] notifyProUsers error:", e));
+  }
 
   return { created: true, isSpam: false };
 }
@@ -112,6 +115,7 @@ export async function processIncomingMessage(
   channelUsername: string | null,
   messageId: number,
   messageText: string,
+  skipNotify: boolean = false,
 ): Promise<{ created: boolean; isSpam: boolean; reason?: string }> {
   let channel = await storage.getChannelById(channelId);
   if (!channel) {
@@ -129,7 +133,7 @@ export async function processIncomingMessage(
     return { created: false, isSpam: false, reason: "Канал отключён" };
   }
 
-  return parseChannelMessage(channelId, messageId, messageText);
+  return parseChannelMessage(channelId, messageId, messageText, skipNotify);
 }
 
 export async function getParsingStats(): Promise<{

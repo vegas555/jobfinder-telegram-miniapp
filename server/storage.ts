@@ -53,6 +53,20 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
+  async cleanupSeedVacancies(): Promise<void> {
+    try {
+      const seedVacs = await db.select({ id: vacancies.id }).from(vacancies).where(eq(vacancies.sourceChannel, "seed"));
+      if (seedVacs.length > 0) {
+        const seedIds = seedVacs.map(v => v.id);
+        await db.delete(savedVacancies).where(sql`${savedVacancies.vacancyId} IN (${sql.join(seedIds.map(id => sql`${id}`), sql`, `)})`);
+        await db.delete(vacancies).where(eq(vacancies.sourceChannel, "seed"));
+        console.log(`[Cleanup] Removed ${seedVacs.length} seed vacancies from production DB`);
+      }
+    } catch (e) {
+      console.error("[Cleanup] Failed to clean seed vacancies:", e);
+    }
+  }
+
   async getUserByTelegramId(telegramId: string): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.telegramId, telegramId));
     return user;

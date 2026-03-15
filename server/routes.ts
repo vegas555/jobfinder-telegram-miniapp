@@ -12,7 +12,9 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // await storage.seedData(); // Disabled: only use vacancies from Telegram channels
+  if (process.env.NODE_ENV === "production") {
+    storage.cleanupSeedVacancies().catch(e => console.error("[Cleanup] Error:", e));
+  }
   seedPopularChannels().catch(e => console.error("[SeedChannels] Error:", e));
 
   app.get("/api/vacancies", async (req, res) => {
@@ -318,6 +320,20 @@ export async function registerRoutes(
             text,
           );
           console.log(`[Parser] Channel ${chat.title}: ${result.isSpam ? "SPAM" : result.created ? "NEW VACANCY" : "SKIPPED"} — ${result.reason || ""}`);
+
+          if (result.created && process.env.NODE_ENV !== "production") {
+            forwardEventToProduction({
+              type: "message",
+              data: {
+                channelId: String(chat.id),
+                channelName: chat.title || "Unknown Channel",
+                channelUsername: chat.username || null,
+                messageId: post.message_id,
+                text,
+                skipNotify: true,
+              },
+            }).catch(() => {});
+          }
         }
         return;
       }
@@ -366,6 +382,23 @@ export async function registerRoutes(
     return true;
   }
 
+  async function forwardEventToProduction(body: any): Promise<void> {
+    const prodUrl = process.env.WEBAPP_URL;
+    const internalKey = process.env.PYROGRAM_INTERNAL_KEY;
+    if (!prodUrl || !internalKey) return;
+    try {
+      const resp = await fetch(`${prodUrl}/api/pyrogram/event`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Internal-Key": internalKey },
+        body: JSON.stringify({ ...body, data: { ...body.data, skipNotify: true } }),
+        signal: AbortSignal.timeout(10000),
+      });
+      console.log(`[Forward] Production sync: ${resp.status}`);
+    } catch (e: any) {
+      console.warn(`[Forward] Production sync failed: ${e.message}`);
+    }
+  }
+
   app.post("/api/pyrogram/event", async (req, res) => {
     if (!checkInternalKey(req, res)) return;
     try {
@@ -377,8 +410,13 @@ export async function registerRoutes(
       }
 
       if (type === "message") {
-        const { channelId, channelName, channelUsername, messageId, text } = data;
-        const result = await processIncomingMessage(channelId, channelName, channelUsername || null, messageId, text);
+        const { channelId, channelName, channelUsername, messageId, text, skipNotify } = data;
+        const result = await processIncomingMessage(channelId, channelName, channelUsername || null, messageId, text, skipNotify === true);
+
+        if (process.env.NODE_ENV !== "production" && !skipNotify) {
+          forwardEventToProduction(req.body).catch(() => {});
+        }
+
         return res.json({ ok: true, result });
       }
 
@@ -386,6 +424,51 @@ export async function registerRoutes(
     } catch (e) {
       console.error("[Pyrogram] Event handler error:", e);
       res.status(500).json({ error: "Event processing failed" });
+    }
+  });
+
+  app.post("/api/pyrogram/sync-to-production", async (req, res) => {
+    if (!checkInternalKey(req, res)) return;
+    if (process.env.NODE_ENV === "production") return res.json({ ok: true, message: "Already production" });
+    try {
+      const allVacancies = await storage.getVacancies({ limit: 100 });
+      const prodUrl = process.env.WEBAPP_URL;
+      const internalKey = process.env.PYROGRAM_INTERNAL_KEY;
+      if (!prodUrl || !internalKey) return res.status(400).json({ error: "WEBAPP_URL or PYROGRAM_INTERNAL_KEY not set" });
+
+      let synced = 0;
+      for (const v of allVacancies) {
+        if (!v.sourceChannel || v.sourceChannel === "seed" || v.sourceChannel === "admin") continue;
+        const messages = await storage.getRecentParsedMessages(v.sourceChannel, 100);
+        const pm = messages.find(m => m.vacancyId === v.id);
+        if (!pm) continue;
+
+        try {
+          const resp = await fetch(`${prodUrl}/api/pyrogram/event`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-Internal-Key": internalKey },
+            body: JSON.stringify({
+              type: "message",
+              data: {
+                channelId: v.sourceChannel,
+                channelName: pm.channelId,
+                channelUsername: null,
+                messageId: pm.messageId,
+                text: pm.rawText,
+                skipNotify: true,
+              },
+            }),
+            signal: AbortSignal.timeout(15000),
+          });
+          if (resp.ok) synced++;
+        } catch (e: any) {
+          console.warn(`[Sync] Failed for vacancy #${v.id}: ${e.message}`);
+        }
+      }
+
+      res.json({ ok: true, synced, total: allVacancies.length });
+    } catch (e) {
+      res.status(500).json({ error: "Sync failed" });
     }
   });
 

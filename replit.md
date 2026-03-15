@@ -193,6 +193,15 @@ Full Telegram Bot functionality integrated:
 ### Important: Bot as Channel Listener
 The bot must be added as a member (or admin) to channels you want to monitor. Pyrogram uses MTProto (not webhook) to receive updates directly — this gives ~instant delivery vs webhook polling. The same bot token is used for both the Telegram Bot API webhook AND the Pyrogram MTProto connection.
 
+## Dev ↔ Production Database Sync
+
+Replit uses **separate PostgreSQL databases** for development and production. The Channel Listener and Pyrogram Service run only in dev. To keep production in sync:
+
+- **Auto-forward**: When dev server processes a new vacancy (via `/api/pyrogram/event` or webhook `channel_post`), it automatically forwards the raw message to the production server at `WEBAPP_URL/api/pyrogram/event` with `skipNotify: true` (prevents duplicate bot notifications)
+- **Manual sync**: `POST /api/pyrogram/sync-to-production` (requires `X-Internal-Key`) — replays all existing parsed messages to production
+- **Seed cleanup**: Production server runs `cleanupSeedVacancies()` on startup to remove any leftover seed/demo data
+- **Admin users sync**: Admin users and Pro plans need to be set in BOTH databases separately (they share the same `DATABASE_URL` secret but different DB instances)
+
 ## Setup for Production
 
 1. Create a bot via @BotFather
