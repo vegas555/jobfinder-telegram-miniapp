@@ -256,6 +256,10 @@ export class DatabaseStorage implements IStorage {
   }
 
   async seedData(): Promise<void> {
+    // Seed data disabled - only use vacancies from Telegram channels
+    return;
+    
+    // Old seed data below (kept for reference only, not executed)
     const existing = await db.select().from(vacancies).limit(1);
     if (existing.length > 0) return;
 

@@ -12,7 +12,7 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  await storage.seedData();
+  // await storage.seedData(); // Disabled: only use vacancies from Telegram channels
   seedPopularChannels().catch(e => console.error("[SeedChannels] Error:", e));
 
   app.get("/api/vacancies", async (req, res) => {
