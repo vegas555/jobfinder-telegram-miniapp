@@ -205,19 +205,39 @@ export default function VacancyDetail() {
                 <div
                   className="flex items-center gap-3 p-3 bg-sky-50 dark:bg-sky-950/30 rounded-xl"
                   data-testid="link-telegram"
-                  onClick={() => {
-                    const handle = vacancy.contactTelegram.replace("@", "");
-                    navigator.clipboard.writeText(handle).catch(() => {});
-                  }}
                 >
-                  <div className="w-9 h-9 rounded-full bg-sky-500 flex items-center justify-center">
+                  <div className="w-9 h-9 rounded-full bg-sky-500 flex items-center justify-center flex-shrink-0">
                     <Send size={15} className="text-white" />
                   </div>
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Telegram</p>
                     <p className="text-sm font-semibold text-sky-700 dark:text-sky-300">@{vacancy.contactTelegram.replace("@", "")}</p>
                   </div>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Скопировать</p>
+                  <div className="flex gap-2 flex-shrink-0">
+                    <button
+                      onClick={() => {
+                        const handle = vacancy.contactTelegram.replace("@", "");
+                        navigator.clipboard.writeText(handle).then(() => {
+                          toast({ title: "Скопировано!", duration: 2000 });
+                        }).catch(() => {
+                          toast({ title: "Ошибка копирования", duration: 2000 });
+                        });
+                      }}
+                      className="px-3 py-1.5 text-xs font-medium text-sky-700 dark:text-sky-300 bg-white dark:bg-sky-950/50 rounded-lg hover:bg-sky-100 dark:hover:bg-sky-900/50 transition-colors"
+                      data-testid="btn-copy-telegram"
+                    >
+                      Скопировать
+                    </button>
+                    <a
+                      href={`https://t.me/${vacancy.contactTelegram.replace("@", "")}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-3 py-1.5 text-xs font-medium text-white bg-sky-500 hover:bg-sky-600 rounded-lg transition-colors"
+                      data-testid="btn-open-telegram"
+                    >
+                      Написать
+                    </a>
+                  </div>
                 </div>
               )}
             </div>
