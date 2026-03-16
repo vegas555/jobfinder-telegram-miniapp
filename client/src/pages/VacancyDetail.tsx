@@ -62,8 +62,6 @@ export default function VacancyDetail() {
     },
   });
 
-  const hasAccess = vacancy && (vacancy.contactEmail || vacancy.contactTelegram);
-
   if (isLoading) {
     return (
       <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 pb-24 pt-4">
