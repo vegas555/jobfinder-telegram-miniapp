@@ -32,6 +32,14 @@ export default function Plans() {
   const { toast } = useToast();
   const [processingPlanId, setProcessingPlanId] = useState<string | null>(null);
 
+  const isWebVersion = !tg;
+  const BOT_USERNAME = "VacaBota_bot";
+
+  const handleWebPayment = (planId: string) => {
+    const botUrl = `https://t.me/${BOT_USERNAME}?start=plan_${planId}`;
+    window.open(botUrl, "_blank");
+  };
+
   const subscribeMutation = useMutation({
     mutationFn: async (planId: string) => {
       const plan = PLANS[planId as keyof typeof PLANS];
@@ -193,7 +201,7 @@ export default function Plans() {
                   </div>
                 ) : (
                   <Button
-                    onClick={() => subscribeMutation.mutate(plan.id)}
+                    onClick={() => isWebVersion ? handleWebPayment(plan.id) : subscribeMutation.mutate(plan.id)}
                     disabled={subscribeMutation.isPending}
                     className={`w-full h-10 font-semibold bg-gradient-to-r ${gradientClass} text-white border-0 hover:opacity-90`}
                     data-testid={`btn-subscribe-${plan.id}`}
@@ -203,6 +211,8 @@ export default function Plans() {
                         <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                         Обработка...
                       </span>
+                    ) : isWebVersion ? (
+                      <>📱 Открыть в Telegram</>
                     ) : (
                       <>⭐ Подписаться за {plan.stars} Stars {plan.period}</>
                     )}
