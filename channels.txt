@@ -14,3 +14,5 @@
 # Другие сферы
 @marketing_jobs
 @design_vacancy
+@mari_vakansii
+@profiwork
