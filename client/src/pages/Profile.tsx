@@ -3,7 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import {
   Crown, Star, ChevronRight, Bookmark, Award, Settings, AlertTriangle, CheckCircle,
-  Plus, Trash2, Radio, RefreshCw, Hash, Users, TrendingUp
+  Plus, Trash2, Radio, RefreshCw, Hash, Users, TrendingUp, Wallet, ExternalLink
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -52,6 +52,12 @@ export default function Profile() {
     queryFn: () => fetch(`/api/admin/stars-revenue?telegramId=${telegramId}`).then(r => r.json()),
     enabled: isAdmin && !!telegramId,
     refetchInterval: 60000,
+  });
+
+  const { data: botBalance, refetch: refetchBalance, isRefetching: isRefetchingBalance } = useQuery<{ balance: number; transactions: number }>({
+    queryKey: ["/api/admin/bot-balance", telegramId],
+    queryFn: () => fetch(`/api/admin/bot-balance?telegramId=${telegramId}`).then(r => r.json()),
+    enabled: isAdmin && !!telegramId,
   });
 
   const { data: pyrogramStatus, refetch: refetchChannels, isRefetching: isRefetchingChannels } = useQuery<{
@@ -448,6 +454,43 @@ export default function Profile() {
                       </p>
                     </div>
                   ))}
+                </div>
+
+                <div className="mt-3 bg-gradient-to-r from-amber-100 to-yellow-100 dark:from-amber-950/60 dark:to-yellow-950/60 rounded-xl p-3" data-testid="bot-balance-section">
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <Wallet size={14} className="text-amber-700 dark:text-amber-300" />
+                      <span className="text-xs font-semibold text-amber-800 dark:text-amber-200">Баланс бота</span>
+                    </div>
+                    <button
+                      onClick={() => refetchBalance()}
+                      disabled={isRefetchingBalance}
+                      className="text-[10px] text-amber-600 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-200 transition-colors disabled:opacity-50"
+                      data-testid="btn-refresh-balance"
+                    >
+                      <RefreshCw size={12} className={isRefetchingBalance ? "animate-spin" : ""} />
+                    </button>
+                  </div>
+                  <p className="text-2xl font-bold text-amber-900 dark:text-amber-100 text-center mb-2">
+                    ⭐ {(botBalance?.balance ?? 0).toLocaleString("ru-RU")} Stars
+                  </p>
+                  <p className="text-[10px] text-amber-600 dark:text-amber-400 text-center mb-3">
+                    {botBalance?.transactions ?? 0} транзакций на балансе бота
+                  </p>
+                  <a
+                    href="https://fragment.com/bot/VacaBota_bot"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center justify-center gap-2 w-full h-10 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-white font-semibold text-sm hover:opacity-90 transition-opacity"
+                    data-testid="btn-withdraw-stars"
+                  >
+                    <Wallet size={16} />
+                    Вывести через Fragment
+                    <ExternalLink size={12} />
+                  </a>
+                  <p className="text-[10px] text-amber-600/70 dark:text-amber-400/70 text-center mt-2 leading-relaxed">
+                    Stars выводятся в TON через Fragment.com. Минимум: 1000 Stars.
+                  </p>
                 </div>
               </div>
 

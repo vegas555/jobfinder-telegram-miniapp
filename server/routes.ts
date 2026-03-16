@@ -4,7 +4,7 @@ import { storage } from "./storage";
 import { PLANS } from "@shared/schema";
 import { processIncomingMessage, getParsingStats } from "./channel-parser";
 import { checkSpam, isVacancyPost } from "./spam-filter";
-import { handleBotUpdate, createInvoiceLink } from "./bot";
+import { handleBotUpdate, createInvoiceLink, getBotStarBalance } from "./bot";
 import { isMaintenanceEnabled, toggleMaintenance, MAINTENANCE_MESSAGE } from "./maintenance";
 import { seedPopularChannels } from "./seed-channels";
 
@@ -646,6 +646,19 @@ export async function registerRoutes(
     } catch (e) {
       console.error("[API] Create vacancy error:", e);
       res.status(500).json({ error: "Failed to create vacancy" });
+    }
+  });
+
+  app.get("/api/admin/bot-balance", async (req, res) => {
+    try {
+      const { telegramId } = req.query;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user?.isAdmin) return res.status(403).json({ error: "Admin access required" });
+      const balance = await getBotStarBalance();
+      res.json(balance);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch balance" });
     }
   });
 

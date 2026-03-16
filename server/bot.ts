@@ -393,6 +393,17 @@ async function handleCallbackQuery(queryId: string, chatId: number, data: string
   }
 }
 
+export async function getBotStarBalance(): Promise<{ balance: number; transactions: number }> {
+  const result = await telegramApi("getStarTransactions", { limit: 100 });
+  if (!result.ok) return { balance: 0, transactions: 0 };
+  const txns = result.result?.transactions || [];
+  let balance = 0;
+  for (const t of txns) {
+    balance += t.amount;
+  }
+  return { balance, transactions: txns.length };
+}
+
 export async function notifyProUsers(vacancy: Vacancy): Promise<void> {
   try {
     const proUsers = await storage.getProUsers();
