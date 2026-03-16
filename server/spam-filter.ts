@@ -18,6 +18,14 @@ const SPAM_KEYWORDS = [
   "dating", "знакомства для взрослых",
   "накрутка", "боты подписчики", "раскрутка аккаунта",
   "взлом", "hack", "ddos", "пробив",
+  // Fake task-based earning schemes
+  "выполнение заданий", "выполнять задания", "задания онлайн за деньги",
+  "ищем людей для выполнения", "задания в онлайн школу",
+  "работа на авито", "публикация объявлений на авито",
+  "набираем людей для публикации",
+  "заработок на блогах без лица", "заработок на блогах без",
+  "рассылка программа для рассылок",
+  "обучение с нуля и сопровождение 24/7", "обучение с нуля поддержка 24/7",
 ];
 
 const SPAM_URL_PATTERNS = [
@@ -187,9 +195,23 @@ export function isResumePost(text: string): boolean {
   return false;
 }
 
+// Detects "offer services" posts — freelancers advertising themselves, not employers
+function isServiceOfferPost(text: string): boolean {
+  const firstLine = text.split("\n")[0].toLowerCase();
+  // #помогу hashtag at or near the start is a strong signal
+  if (/^#помогу\b|^#помогу\s|^#\S+\s+#помогу\b/i.test(firstLine)) return true;
+  // Multiple #помогу-style markers
+  const помогуCount = (text.match(/#помогу/gi) || []).length;
+  if (помогуCount >= 1) return true;
+  return false;
+}
+
 export function isVacancyPost(text: string): boolean {
   // Reject resumes first
   if (isResumePost(text)) return false;
+
+  // Reject service offer posts (#помогу — freelancers advertising themselves)
+  if (isServiceOfferPost(text)) return false;
 
   const lowerText = text.toLowerCase();
 
@@ -312,8 +334,17 @@ export function extractVacancyData(text: string): {
   if (emailMatch) contactEmail = emailMatch[0];
 
   let contactTelegram: string | null = null;
-  const tgMatch = text.match(/@([a-zA-Z]\w{4,})/);
-  if (tgMatch) contactTelegram = `@${tgMatch[1]}`;
+  // Extract Telegram contact — try multiple patterns, prefer explicit ones first
+  // 1. t.me/username or telegram.me/username
+  const tmeLinkMatch = text.match(/(?:t\.me|telegram\.me)\/([a-zA-Z]\w{2,})/i);
+  // 2. @username (at least 3 chars)
+  const atMatch = text.match(/@([a-zA-Z]\w{2,})/);
+
+  if (tmeLinkMatch) {
+    contactTelegram = `@${tmeLinkMatch[1]}`;
+  } else if (atMatch) {
+    contactTelegram = `@${atMatch[1]}`;
+  }
 
   return {
     title, company, salary, location, isRemote, experience,
