@@ -45,11 +45,14 @@ export default function VacancyDetail() {
 
   const isSaved = savedData?.isSaved ?? false;
 
-  // Check if user has valid subscription (server also validates this)
+  // userHasValidSubscription: user has basic or pro plan that hasn't expired
   const userHasValidSubscription = dbUser && (dbUser.planId === "basic" || dbUser.planId === "pro") && 
     dbUser.planExpiresAt && new Date(dbUser.planExpiresAt) > new Date();
-  
-  const hasAccess = vacancy && (vacancy.contactEmail || vacancy.contactTelegram) && userHasValidSubscription;
+
+  // hasContacts: the vacancy has contact info in the DB (server tells us this)
+  // hasAccess: user can actually see those contacts (has valid subscription)
+  const hasContacts = !!(vacancy as any)?.hasContacts;
+  const hasAccess = hasContacts && userHasValidSubscription && !!(vacancy?.contactEmail || vacancy?.contactTelegram);
 
   const saveMutation = useMutation({
     mutationFn: () => isSaved
@@ -179,6 +182,7 @@ export default function VacancyDetail() {
         </div>
 
         {hasAccess ? (
+          // User has subscription AND vacancy has contacts — show them
           <div className="bg-white dark:bg-zinc-800 rounded-2xl p-5 border border-zinc-100 dark:border-zinc-700">
             <h2 className="font-bold text-zinc-900 dark:text-zinc-100 text-[15px] mb-3">Контакты</h2>
             <div className="space-y-3">
@@ -203,7 +207,6 @@ export default function VacancyDetail() {
                   data-testid="link-telegram"
                   onClick={() => {
                     const handle = vacancy.contactTelegram.replace("@", "");
-                    // Copy to clipboard instead of opening link which might fail
                     navigator.clipboard.writeText(handle).catch(() => {});
                   }}
                 >
@@ -219,7 +222,8 @@ export default function VacancyDetail() {
               )}
             </div>
           </div>
-        ) : (
+        ) : hasContacts ? (
+          // Vacancy HAS contacts but user has no subscription — show paywall
           <div className="bg-gradient-to-r from-blue-600 to-indigo-700 rounded-2xl p-5 text-white">
             <div className="flex items-center gap-3 mb-3">
               <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center">
@@ -242,7 +246,7 @@ export default function VacancyDetail() {
               Выбрать тариф
             </Button>
           </div>
-        )}
+        ) : null /* Vacancy has no contacts at all — show nothing */}
       </div>
     </div>
   );

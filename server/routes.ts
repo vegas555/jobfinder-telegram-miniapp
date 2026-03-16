@@ -62,14 +62,18 @@ export async function registerRoutes(
         }
       }
 
+      // hasContacts = true means the vacancy actually has contact info in DB
+      const hasContacts = !!(vacancy.contactEmail || vacancy.contactTelegram);
+
       if (!hasAccess) {
         res.json({
           ...vacancy,
           contactEmail: null,
           contactTelegram: null,
+          hasContacts,
         });
       } else {
-        res.json(vacancy);
+        res.json({ ...vacancy, hasContacts });
       }
     } catch (e) {
       res.status(500).json({ error: "Failed to fetch vacancy" });
