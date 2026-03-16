@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
-import { Search, SlidersHorizontal, X, Wifi, ChevronDown } from "lucide-react";
+import { Search, SlidersHorizontal, X, Wifi, ChevronDown, RefreshCw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -41,7 +41,7 @@ export default function Vacancies() {
     limit: "30",
   }).toString();
 
-  const { data, isLoading } = useQuery<VacanciesResponse>({
+  const { data, isLoading, refetch, isFetching } = useQuery<VacanciesResponse>({
     queryKey: ["/api/vacancies", selectedCategory, debouncedSearch, isRemote],
     queryFn: () => fetch(`/api/vacancies?${queryString}`).then(r => r.json()),
   });
@@ -58,7 +58,18 @@ export default function Vacancies() {
   return (
     <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 pb-24">
       <div className="bg-white dark:bg-zinc-900 sticky top-0 z-30 border-b border-zinc-100 dark:border-zinc-800 px-4 pt-10 pb-3">
-        <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 mb-3">Вакансии</h1>
+        <div className="flex items-center justify-between mb-3">
+          <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">Вакансии</h1>
+          <button
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="p-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            data-testid="btn-refresh-vacancies"
+            title="Обновить вакансии"
+          >
+            <RefreshCw size={18} className={`text-zinc-600 dark:text-zinc-400 ${isFetching ? "animate-spin" : ""}`} />
+          </button>
+        </div>
         <div className="relative">
           <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
           <Input
