@@ -95,36 +95,121 @@ export function checkSpam(text: string): SpamCheckResult {
   return { isSpam: false, reason: null, confidence: 0 };
 }
 
-export function isVacancyPost(text: string): boolean {
+// Strong resume/CV regex patterns — match typical first-person job-seeking language
+const RESUME_REGEX_PATTERNS: RegExp[] = [
+  // First-person experience statements
+  /\bмой\s+(?:опыт|стек|навык|профиль|бэкграунд)\b/i,
+  /\bмоя\s+(?:специальность|специализация|экспертиза|цель)\b/i,
+  /\bмои\s+(?:навык|умени|компетенц|достижени)/i,
+  /\bобо\s+мне\b/i,
+  /\bо\s+себе\b/i,
+
+  // Job-seeking phrases
+  /\bищу\s+(?:работу|job|должность|позицию|команду|проект|удалёнку|удаленку|офер|оффер)\b/i,
+  /\bв\s+(?:активном\s+)?поиске\s+(?:работы|должности|позиции|проекта|команды)\b/i,
+  /\bрассматриваю\s+(?:предложения|вакансии|офферы|оферы|позиции|варианты)\b/i,
+  /\bоткрыт[аы]?\s+(?:к\s+)?(?:предложениям|офферам|вакансиям|новым возможностям)\b/i,
+  /\bготов[аы]?\s+(?:к\s+)?(?:работе|переезду|офферу|предложениям|рассмотреть)\b/i,
+  /\bищу\s+(?:новые\s+)?(?:возможности|перспективы)\b/i,
+  /\bнахожусь\s+(?:в\s+поиске|в\s+активном)\b/i,
+
+  // Resume hashtags
+  /#\s*(?:резюме|cv|resume|ищуработу|поискработы|opentowork|lookingforjob|seekingwork|нужнаработа)\b/i,
+  /\bopen\s+to\s+work\b/i,
+  /\bseeking\s+(?:a\s+)?(?:job|position|role|work|opportunity)\b/i,
+  /\blooking\s+for\s+(?:a\s+)?(?:job|position|role|work|new opportunity)\b/i,
+
+  // Resume structure patterns — typical personal CV headers
+  /^(?:имя|name)[:\s]+\S/im,
+  /^(?:возраст|age)[:\s]+\d/im,
+  /^(?:локация|location|город|city)[:\s]+\S/im,
+  /^(?:стек|stack|навыки|skills|технологии|technologies)[:\s]+\S/im,
+  /^(?:ожидания|ожидаемая\s+зп|желаемая\s+зп|зарплатные\s+ожидания)[:\s]/im,
+  /^(?:образование|education)[:\s]+\S/im,
+  /^(?:опыт|experience)[:\s]+\d/im,
+
+  // "Мне X лет / мне X лет опыта"
+  /\bмне\s+\d+\s+(?:лет|год[а]?)\s+опыта\b/i,
+  /\bопыт\s+(?:работы\s+)?\d+[\+\-–—]?\s*(?:лет|год[а]?)\b.*\bя\b/i,
+
+  // Candidate announcing their profile/portfolio
+  /\bмои?\s+(?:github|linkedin|портфолио|portfolio)\b/i,
+  /\bмой\s+(?:telegram|telegramm|tg)[:\s]/i,
+  /\bсо\s+мной\s+можно\s+(?:связаться|написать|поговорить)\b/i,
+  /\bпишите\s+мне\b/i,
+];
+
+// Absolute resume keywords — any single hit is enough to reject
+const RESUME_HARD_KEYWORDS = [
+  "резюме",
+  "curriculum vitae",
+  "#cv", "#resume",
+  "opentowork", "open to work",
+];
+
+// Soft resume keywords — require 2+ to reject
+const RESUME_SOFT_KEYWORDS = [
+  "ищу работу", "ищу должность", "ищу проект",
+  "в поиске работы", "в поиске должности",
+  "рассматриваю предложения", "рассматриваю вакансии",
+  "открыт к предложениям", "открыта к предложениям",
+  "готов к офферу", "готова к офферу",
+  "ищу команду", "ищу удалёнку", "ищу удаленку",
+  "мой опыт", "мои навыки", "мой стек", "мои умения",
+  "обо мне", "о себе",
+  "ищу возможность", "новые возможности",
+  "looking for job", "seeking work", "seeking position",
+  "ожидания по зп", "зарплатные ожидания", "желаемая зп",
+];
+
+export function isResumePost(text: string): boolean {
   const lowerText = text.toLowerCase();
 
-  // Resume/CV indicators — if detected, it's NOT a vacancy
-  const resumeIndicators = [
-    "резюме", "cv", "curriculum vitae",
-    "ищу работу", "ищу должность", "в поиске работы", "в поиске должности",
-    "мой опыт", "мой профиль", "обо мне", "о себе",
-    "моя специальность", "мои навыки", "мое образование",
-    "готов работать", "готова работать", "предлагаю услуги",
-    "ищу возможность", "ищу работу",
-    "откликаюсь на", "откликаюсь", "интересует вакансия",
-  ];
+  // Hard stop — one match is enough
+  for (const kw of RESUME_HARD_KEYWORDS) {
+    if (lowerText.includes(kw.toLowerCase())) return true;
+  }
 
-  for (const indicator of resumeIndicators) {
-    if (lowerText.includes(indicator)) {
-      return false; // Это резюме, не вакансия
+  // Regex patterns — one match is enough
+  for (const re of RESUME_REGEX_PATTERNS) {
+    if (re.test(text)) return true;
+  }
+
+  // Soft keywords — 2+ hits required
+  let softHits = 0;
+  for (const kw of RESUME_SOFT_KEYWORDS) {
+    if (lowerText.includes(kw.toLowerCase())) {
+      softHits++;
+      if (softHits >= 2) return true;
     }
   }
 
-  // Vacancy indicators — must have at least 2 to be considered a vacancy
+  return false;
+}
+
+export function isVacancyPost(text: string): boolean {
+  // Reject resumes first
+  if (isResumePost(text)) return false;
+
+  const lowerText = text.toLowerCase();
+
+  // Vacancy indicators — need at least 2 matches
   const vacancyIndicators = [
+    // Employer-seeking language
     "вакансия", "ищем", "требуется", "набираем", "открыта позиция", "приглашаем",
+    "мы ищем", "в команду", "в нашу команду", "открытая вакансия",
+    // Job level markers
     "junior", "middle", "senior", "lead", "developer", "разработчик",
     "менеджер", "дизайнер", "аналитик", "инженер", "специалист",
-    "з/п", "зарплата", "оклад", "от ", "до ", "₽", "руб",
-    "опыт работы", "требования", "обязанности", "условия", "ответственность",
+    // Compensation
+    "з/п", "зарплата", "оклад", "₽", "руб", "usd", "eur",
+    // Work conditions (employer framing)
+    "требования", "обязанности", "ответственность",
+    "что мы предлагаем", "мы предлагаем", "условия работы",
     "полная занятость", "частичная занятость", "удалённо", "удаленно",
     "remote", "full-time", "part-time", "офис", "гибрид",
-    "отклик", "откликнуться", "написать", "связаться", "контакт",
+    // Call-to-action (from employer)
+    "откликнуться", "отправить резюме", "написать нам", "контакты",
     "hiring", "we are looking", "we are hiring", "job", "position", "vacancy",
   ];
 
