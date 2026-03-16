@@ -39,7 +39,7 @@ export default function Saved() {
             </div>
             <h2 className="font-bold text-zinc-900 dark:text-zinc-100 text-xl">Функция недоступна</h2>
             <p className="text-zinc-500 dark:text-zinc-400 text-sm mt-2 max-w-[260px] leading-relaxed">
-              Сохранение вакансий доступно на тарифе <strong>Про</strong> (800 ⭐ в месяц)
+              Сохранение вакансий доступно на тарифе <strong>Про</strong> (1300 ⭐ в месяц)
             </p>
             <Button
               onClick={() => navigate("/plans")}
