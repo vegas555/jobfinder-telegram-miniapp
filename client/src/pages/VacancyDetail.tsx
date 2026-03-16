@@ -45,6 +45,12 @@ export default function VacancyDetail() {
 
   const isSaved = savedData?.isSaved ?? false;
 
+  // Check if user has valid subscription (server also validates this)
+  const userHasValidSubscription = dbUser && (dbUser.planId === "basic" || dbUser.planId === "pro") && 
+    dbUser.planExpiresAt && new Date(dbUser.planExpiresAt) > new Date();
+  
+  const hasAccess = vacancy && (vacancy.contactEmail || vacancy.contactTelegram) && userHasValidSubscription;
+
   const saveMutation = useMutation({
     mutationFn: () => isSaved
       ? apiRequest("DELETE", `/api/users/${telegramId}/saved/${params.id}`)
