@@ -98,16 +98,34 @@ export function checkSpam(text: string): SpamCheckResult {
 export function isVacancyPost(text: string): boolean {
   const lowerText = text.toLowerCase();
 
+  // Resume/CV indicators — if detected, it's NOT a vacancy
+  const resumeIndicators = [
+    "резюме", "cv", "curriculum vitae",
+    "ищу работу", "ищу должность", "в поиске работы", "в поиске должности",
+    "мой опыт", "мой профиль", "обо мне", "о себе",
+    "моя специальность", "мои навыки", "мое образование",
+    "готов работать", "готова работать", "предлагаю услуги",
+    "ищу возможность", "ищу работу",
+    "откликаюсь на", "откликаюсь", "интересует вакансия",
+  ];
+
+  for (const indicator of resumeIndicators) {
+    if (lowerText.includes(indicator)) {
+      return false; // Это резюме, не вакансия
+    }
+  }
+
+  // Vacancy indicators — must have at least 2 to be considered a vacancy
   const vacancyIndicators = [
-    "вакансия", "ищем", "требуется", "набираем", "открыта позиция",
+    "вакансия", "ищем", "требуется", "набираем", "открыта позиция", "приглашаем",
     "junior", "middle", "senior", "lead", "developer", "разработчик",
     "менеджер", "дизайнер", "аналитик", "инженер", "специалист",
     "з/п", "зарплата", "оклад", "от ", "до ", "₽", "руб",
-    "опыт работы", "требования", "обязанности", "условия",
+    "опыт работы", "требования", "обязанности", "условия", "ответственность",
     "полная занятость", "частичная занятость", "удалённо", "удаленно",
     "remote", "full-time", "part-time", "офис", "гибрид",
-    "резюме", "отклик", "откликнуться", "написать", "связаться",
-    "hiring", "we are looking", "job", "position", "vacancy",
+    "отклик", "откликнуться", "написать", "связаться", "контакт",
+    "hiring", "we are looking", "we are hiring", "job", "position", "vacancy",
   ];
 
   let matchCount = 0;
