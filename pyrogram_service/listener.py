@@ -186,6 +186,13 @@ async def poll_channel(app: Client, chat_id: int, chat_title: str, chat_username
         preview = text[:100].replace("\n", " ")
         logger.info(f"[NEW] {chat_title}: {preview}…")
 
+        # Get message author: from_user.username or author_signature (for anonymous admins)
+        message_author = None
+        if msg.from_user and msg.from_user.username:
+            message_author = msg.from_user.username
+        elif msg.author_signature:
+            message_author = msg.author_signature
+
         await notify_express({
             "type": "message",
             "data": {
@@ -194,6 +201,7 @@ async def poll_channel(app: Client, chat_id: int, chat_title: str, chat_username
                 "channelUsername": chat_username,
                 "messageId": msg.id,
                 "text": text,
+                "messageAuthor": message_author,
             },
         })
 

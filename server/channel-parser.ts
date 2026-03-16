@@ -15,6 +15,7 @@ export async function parseChannelMessage(
   messageId: number,
   messageText: string,
   skipNotify: boolean = false,
+  messageAuthor?: string | null,
 ): Promise<{ created: boolean; isSpam: boolean; reason?: string }> {
   const existing = await storage.getParsedMessage(channelId, messageId);
   if (existing) {
@@ -71,6 +72,12 @@ export async function parseChannelMessage(
     return { created: false, isSpam: false, reason: "Дубликат" };
   }
 
+  // If no contacts found in text, use message author as contactTelegram
+  let contactTelegram = data.contactTelegram;
+  if (!contactTelegram && messageAuthor) {
+    contactTelegram = messageAuthor.startsWith("@") ? messageAuthor : `@${messageAuthor}`;
+  }
+
   const vacancy = await storage.createVacancy({
     title: data.title,
     company: data.company,
@@ -82,7 +89,7 @@ export async function parseChannelMessage(
     description: data.description,
     requirements: data.requirements,
     contactEmail: data.contactEmail,
-    contactTelegram: data.contactTelegram,
+    contactTelegram,
     isRemote: data.isRemote,
     isPremium: false,
     isActive: true,
@@ -116,6 +123,7 @@ export async function processIncomingMessage(
   messageId: number,
   messageText: string,
   skipNotify: boolean = false,
+  messageAuthor?: string | null,
 ): Promise<{ created: boolean; isSpam: boolean; reason?: string }> {
   let channel = await storage.getChannelById(channelId);
   if (!channel) {
@@ -133,7 +141,7 @@ export async function processIncomingMessage(
     return { created: false, isSpam: false, reason: "Канал отключён" };
   }
 
-  return parseChannelMessage(channelId, messageId, messageText, skipNotify);
+  return parseChannelMessage(channelId, messageId, messageText, skipNotify, messageAuthor);
 }
 
 export async function getParsingStats(): Promise<{

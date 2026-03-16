@@ -418,18 +418,18 @@ export async function registerRoutes(
       }
 
       if (type === "message") {
-        const { channelId, channelName, channelUsername, messageId, text, skipNotify } = data;
+        const { channelId, channelName, channelUsername, messageId, text, skipNotify, messageAuthor } = data;
         // On dev: always skip local notifications — real users are in production DB.
         // On production: respect the skipNotify flag from the caller.
         const isDevEnv = process.env.NODE_ENV !== "production";
         const effectiveSkipNotify = isDevEnv ? true : (skipNotify === true);
-        const result = await processIncomingMessage(channelId, channelName, channelUsername || null, messageId, text, effectiveSkipNotify);
+        const result = await processIncomingMessage(channelId, channelName, channelUsername || null, messageId, text, effectiveSkipNotify, messageAuthor || null);
 
         // Forward new vacancies from dev to production (with notifications enabled)
         if (result.created && isDevEnv && !skipNotify) {
           forwardEventToProduction({
             type: "message",
-            data: { channelId, channelName, channelUsername, messageId, text, skipNotify: false },
+            data: { channelId, channelName, channelUsername, messageId, text, skipNotify: false, messageAuthor },
           }).catch(() => {});
         }
 
