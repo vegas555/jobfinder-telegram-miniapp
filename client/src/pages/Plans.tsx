@@ -32,13 +32,12 @@ export default function Plans() {
   const { toast } = useToast();
   const [processingPlanId, setProcessingPlanId] = useState<string | null>(null);
 
-  const isWebVersion = !tg;
-  const BOT_USERNAME = "VacaBota_bot";
-
-  const handleWebPayment = (planId: string) => {
-    const botUrl = `https://t.me/${BOT_USERNAME}?start=plan_${planId}`;
-    window.open(botUrl, "_blank");
-  };
+  // True Mini App: has real Telegram user data in initData
+  const hasTgUser = !!(tg && (tg as any).initDataUnsafe?.user);
+  // openInvoice is supported since WebApp v6.1
+  const supportsOpenInvoice = hasTgUser && !!(tg as any).isVersionAtLeast?.('6.1');
+  // Show "Open in Telegram" button when not in real Mini App or no invoice support
+  const isWebVersion = !hasTgUser;
 
   const subscribeMutation = useMutation({
     mutationFn: async (planId: string) => {
@@ -53,9 +52,14 @@ export default function Plans() {
       });
       const invoiceData = await invoiceRes.json();
 
-      if (tg && invoiceData.invoiceUrl) {
+      if (!invoiceData.invoiceUrl) {
+        throw new Error("No invoice URL returned");
+      }
+
+      if (supportsOpenInvoice) {
+        // Native invoice UI — available since Telegram Mini App v6.1
         return new Promise<void>((resolve, reject) => {
-          tg.openInvoice(
+          tg!.openInvoice(
             invoiceData.invoiceUrl,
             async (status: string) => {
               if (status === "paid") {
@@ -81,18 +85,18 @@ export default function Plans() {
           );
         });
       } else {
-        await apiRequest("POST", "/api/subscriptions/confirm", {
-          subscriptionId: invoiceData.subscriptionId,
-          telegramId: String(tgUser?.id),
-          planId,
-          telegramPaymentId: "demo_payment_" + Date.now(),
+        // Fallback for web or old Mini App version (< 6.1):
+        // Open invoice URL directly — payment confirmed via bot webhook (successful_payment)
+        window.open(invoiceData.invoiceUrl, "_blank");
+        toast({
+          title: "Открываем оплату в Telegram",
+          description: "После оплаты вернитесь и обновите страницу для активации тарифа",
         });
-        await refreshUser();
-        toast({ title: "Подписка оформлена! 🎉", description: `Тариф "${plan.name}" активирован (демо)` });
       }
     },
     onSettled: () => setProcessingPlanId(null),
-    onError: () => {
+    onError: (err: any) => {
+      console.error("[Plans] Payment error:", err);
       toast({ title: "Ошибка оплаты", description: "Попробуйте ещё раз", variant: "destructive" });
       setProcessingPlanId(null);
     },
@@ -201,7 +205,7 @@ export default function Plans() {
                   </div>
                 ) : (
                   <Button
-                    onClick={() => isWebVersion ? handleWebPayment(plan.id) : subscribeMutation.mutate(plan.id)}
+                    onClick={() => subscribeMutation.mutate(plan.id)}
                     disabled={subscribeMutation.isPending}
                     className={`w-full h-10 font-semibold bg-gradient-to-r ${gradientClass} text-white border-0 hover:opacity-90`}
                     data-testid={`btn-subscribe-${plan.id}`}
@@ -212,7 +216,7 @@ export default function Plans() {
                         Обработка...
                       </span>
                     ) : isWebVersion ? (
-                      <>📱 Открыть в Telegram</>
+                      <>📱 Оплатить через Telegram</>
                     ) : (
                       <>⭐ Подписаться за {plan.stars} Stars {plan.period}</>
                     )}
