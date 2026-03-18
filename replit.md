@@ -20,6 +20,7 @@ A Telegram Mini App for job searching with subscription plans paid via Telegram 
 - **Profile** — user info, current plan, payment history
 - **Channel Parsing** — auto-parse Telegram channels for vacancy posts
 - **Spam Filter** — filters spam, ads, and non-vacancy content
+- **Referral Program** — unique referral link per user; when a referred friend pays any plan, the referrer gets 2 days of that same plan free
 
 ## Subscription Plans
 

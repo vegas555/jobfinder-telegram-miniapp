@@ -69,6 +69,7 @@ export async function setupWebhook(): Promise<void> {
       { command: "search", description: "Поиск вакансий по ключевым словам" },
       { command: "plans", description: "Тарифы и подписки" },
       { command: "profile", description: "Мой профиль" },
+      { command: "referral", description: "Реферальная программа" },
       { command: "help", description: "Справка" },
     ],
   });
@@ -151,10 +152,18 @@ async function handleStartCommand(chatId: number, userId: number, firstName: str
     }
   }
 
+  if (args?.startsWith("ref_")) {
+    await handleReferralStart(chatId, userId, firstName, args);
+    return;
+  }
+
   const user = await storage.getUserByTelegramId(String(userId));
   const planName = user?.planId && user.planId !== "free"
     ? PLANS[user.planId as keyof typeof PLANS]?.name || "Бесплатный"
     : "Бесплатный";
+
+  const referralCode = user ? await storage.generateReferralCode(user.id) : null;
+  const referralLink = referralCode ? `https://t.me/VacaBota_bot?start=${referralCode}` : "";
 
   const text = `👋 Привет, <b>${firstName}</b>!
 
@@ -170,10 +179,98 @@ async function handleStartCommand(chatId: number, userId: number, firstName: str
 • Сохранение понравившихся вакансий
 • Уведомления о новых вакансиях (Pro)
 
+🎁 <b>Реферальная программа:</b>
+Приглашайте друзей и получайте 2 дня бесплатного доступа к тарифу, когда они оплатят подписку!
+/referral — ваша реферальная ссылка
+
 Нажмите кнопку ниже, чтобы открыть приложение 👇`;
 
   await sendMessage(chatId, text, {
     reply_markup: miniAppButton("🔍 Открыть VacaBot"),
+  });
+}
+
+async function handleReferralStart(chatId: number, userId: number, firstName: string, referralCode: string): Promise<void> {
+  const referrer = await storage.getUserByReferralCode(referralCode);
+
+  if (!referrer || referrer.telegramId === String(userId)) {
+    const user = await storage.getUserByTelegramId(String(userId));
+    if (!user) {
+      await storage.createUser({
+        telegramId: String(userId),
+        firstName,
+      });
+    }
+    await handleStartCommand(chatId, userId, firstName);
+    return;
+  }
+
+  let user = await storage.getUserByTelegramId(String(userId));
+  if (!user) {
+    user = await storage.createUser({
+      telegramId: String(userId),
+      firstName,
+      referredBy: referrer.telegramId,
+    });
+    console.log(`[Referral] New user ${userId} referred by ${referrer.telegramId} (@${referrer.username})`);
+  } else if (!user.referredBy) {
+    await storage.setReferredBy(String(userId), referrer.telegramId);
+    console.log(`[Referral] Existing user ${userId} linked to referrer ${referrer.telegramId}`);
+  }
+
+  const planName = user.planId && user.planId !== "free"
+    ? PLANS[user.planId as keyof typeof PLANS]?.name || "Бесплатный"
+    : "Бесплатный";
+
+  const text = `👋 Привет, <b>${firstName}</b>!
+
+🤖 <b>VacaBot</b> — умный поиск вакансий в Telegram.
+
+Вас пригласил(а) <b>${referrer.firstName || referrer.username || "пользователь"}</b>!
+Когда вы оплатите любой тариф, ваш друг получит 2 дня бесплатного доступа 🎁
+
+📋 <b>Ваш тариф:</b> ${planName}
+
+Нажмите кнопку ниже, чтобы открыть приложение 👇`;
+
+  await sendMessage(chatId, text, {
+    reply_markup: miniAppButton("🔍 Открыть VacaBot"),
+  });
+}
+
+async function handleReferralCommand(chatId: number, userId: number): Promise<void> {
+  const user = await storage.getUserByTelegramId(String(userId));
+  if (!user) {
+    await sendMessage(chatId, "❌ Профиль не найден. Откройте приложение для регистрации.", {
+      reply_markup: miniAppButton("📱 Открыть VacaBot"),
+    });
+    return;
+  }
+
+  const referralCode = await storage.generateReferralCode(user.id);
+  const referralLink = `https://t.me/VacaBota_bot?start=${referralCode}`;
+  const stats = await storage.getReferralStats(user.id);
+
+  const text = `🎁 <b>Реферальная программа</b>
+
+📎 <b>Ваша ссылка:</b>
+<code>${referralLink}</code>
+
+📊 <b>Статистика:</b>
+👥 Приглашено друзей: <b>${stats.totalReferred}</b>
+🎉 Получено наград: <b>${stats.totalRewarded}</b>
+
+<b>Как это работает:</b>
+1. Отправьте ссылку другу
+2. Друг переходит и начинает пользоваться ботом
+3. Когда друг оплатит любой тариф — вы получите <b>2 дня бесплатного доступа</b> к тому же тарифу!
+
+Поделитесь ссылкой прямо сейчас 👇`;
+
+  await sendMessage(chatId, text, {
+    reply_markup: inlineButtons([[
+      { text: "📤 Поделиться ссылкой", url: `https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent("Ищешь работу? Попробуй VacaBot — умный поиск вакансий в Telegram! 🚀")}` }
+    ]]),
   });
 }
 
@@ -375,6 +472,58 @@ async function handleSuccessfulPayment(
     );
 
     console.log(`[Bot] ✓ Payment confirmed for user ${userId}, plan ${planId}`);
+
+    const paidUser = await storage.getUserByTelegramId(String(userId));
+    if (paidUser?.referredBy) {
+      try {
+        const referrer = await storage.getUserByTelegramId(paidUser.referredBy);
+        if (referrer) {
+          const existingStats = await storage.getReferralStats(referrer.id);
+          const alreadyRewarded = existingStats.referrals.some(
+            r => r.referredUserId === paidUser.id && r.status === "rewarded"
+          );
+          if (alreadyRewarded) {
+            console.log(`[Referral] Skipping duplicate reward for referrer ${referrer.telegramId} from user ${userId}`);
+          } else {
+            const rewardDays = 2;
+            const now = new Date();
+            const planTiers: Record<string, number> = { free: 0, basic: 1, pro: 2 };
+            const referrerTier = planTiers[referrer.planId || "free"] ?? 0;
+            const rewardTier = planTiers[planId] ?? 0;
+
+            const rewardPlanId = rewardTier >= referrerTier ? planId : (referrer.planId || planId);
+
+            let referrerExpiry: Date;
+            if (referrer.planExpiresAt && referrer.planExpiresAt > now) {
+              referrerExpiry = new Date(referrer.planExpiresAt);
+            } else {
+              referrerExpiry = new Date(now);
+            }
+            referrerExpiry.setDate(referrerExpiry.getDate() + rewardDays);
+
+            const updateData: Record<string, any> = { planExpiresAt: referrerExpiry };
+            if (rewardTier >= referrerTier) {
+              updateData.planId = rewardPlanId;
+            }
+            await storage.updateUser(referrer.telegramId, updateData);
+            await storage.createReferralReward(referrer.id, paidUser.id, planId);
+
+            const rewardPlanName = PLANS[rewardPlanId as keyof typeof PLANS]?.name || planId;
+            await sendMessage(Number(referrer.telegramId),
+              `🎁 <b>Реферальная награда!</b>\n\n` +
+              `Ваш друг <b>${paidUser.firstName || "пользователь"}</b> оплатил подписку.\n` +
+              `Вам начислено <b>${rewardDays} дня</b> тарифа <b>${rewardPlanName}</b>!\n\n` +
+              `📅 Активен до <b>${referrerExpiry.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}</b>`, {
+                reply_markup: miniAppButton("📱 Открыть VacaBot"),
+              }
+            );
+            console.log(`[Referral] Reward: ${referrer.telegramId} gets ${rewardDays} days of ${rewardPlanId} from user ${userId}`);
+          }
+        }
+      } catch (refErr) {
+        console.error("[Referral] Error processing reward:", refErr);
+      }
+    }
   } catch (e) {
     console.error("[Bot] Payment confirmation error:", e);
     await sendMessage(chatId, "⚠️ Оплата получена, но произошла ошибка при активации. Напишите в поддержку.");
@@ -494,6 +643,9 @@ export async function handleBotUpdate(update: any): Promise<void> {
         break;
       case "/profile":
         await handleProfileCommand(chatId, userId, firstName);
+        break;
+      case "/referral":
+        await handleReferralCommand(chatId, userId);
         break;
       default:
         await sendMessage(chatId, "❓ Неизвестная команда. Используйте /help для списка команд.\n\n💡 Или просто напишите что ищете, например: <i>Retention Manager</i>", {

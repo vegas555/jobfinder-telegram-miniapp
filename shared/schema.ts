@@ -13,6 +13,8 @@ export const users = pgTable("users", {
   planExpiresAt: timestamp("plan_expires_at"),
   starsSpent: integer("stars_spent").default(0),
   isAdmin: boolean("is_admin").default(false),
+  referralCode: text("referral_code").unique(),
+  referredBy: text("referred_by"),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
@@ -69,6 +71,16 @@ export const channels = pgTable("channels", {
   addedAt: timestamp("added_at").defaultNow(),
 });
 
+export const referrals = pgTable("referrals", {
+  id: serial("id").primaryKey(),
+  referrerId: integer("referrer_id").notNull(),
+  referredUserId: integer("referred_user_id").notNull(),
+  planId: text("plan_id").notNull(),
+  rewardDays: integer("reward_days").notNull().default(2),
+  status: text("status").notNull().default("pending"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 export const parsedMessages = pgTable("parsed_messages", {
   id: serial("id").primaryKey(),
   channelId: text("channel_id").notNull(),
@@ -85,6 +97,7 @@ export const insertVacancySchema = createInsertSchema(vacancies).omit({ id: true
 export const insertSubscriptionSchema = createInsertSchema(subscriptions).omit({ id: true, createdAt: true });
 export const insertSavedVacancySchema = createInsertSchema(savedVacancies).omit({ id: true, savedAt: true });
 export const insertChannelSchema = createInsertSchema(channels).omit({ id: true, addedAt: true, totalParsed: true, totalSpamFiltered: true });
+export const insertReferralSchema = createInsertSchema(referrals).omit({ id: true, createdAt: true });
 export const insertParsedMessageSchema = createInsertSchema(parsedMessages).omit({ id: true, processedAt: true });
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
@@ -97,6 +110,8 @@ export type InsertSavedVacancy = z.infer<typeof insertSavedVacancySchema>;
 export type SavedVacancy = typeof savedVacancies.$inferSelect;
 export type InsertChannel = z.infer<typeof insertChannelSchema>;
 export type Channel = typeof channels.$inferSelect;
+export type InsertReferral = z.infer<typeof insertReferralSchema>;
+export type Referral = typeof referrals.$inferSelect;
 export type InsertParsedMessage = z.infer<typeof insertParsedMessageSchema>;
 export type ParsedMessage = typeof parsedMessages.$inferSelect;
 

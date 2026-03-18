@@ -3,7 +3,8 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import {
   Crown, Star, ChevronRight, Bookmark, Award, Settings, AlertTriangle, CheckCircle,
-  Plus, Trash2, Radio, RefreshCw, Hash, Users, TrendingUp, Wallet, ExternalLink
+  Plus, Trash2, Radio, RefreshCw, Hash, Users, TrendingUp, Wallet, ExternalLink,
+  Gift, Copy, Share2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +39,17 @@ export default function Profile() {
   const { data: subscriptions } = useQuery<Subscription[]>({
     queryKey: [`/api/users/${telegramId}/subscriptions`],
     queryFn: () => fetch(`/api/users/${telegramId}/subscriptions`).then(r => r.json()),
+    enabled: !!telegramId,
+  });
+
+  const { data: referralData } = useQuery<{
+    referralCode: string;
+    referralLink: string;
+    totalReferred: number;
+    totalRewarded: number;
+  }>({
+    queryKey: ["/api/users", telegramId, "referral"],
+    queryFn: () => fetch(`/api/users/${telegramId}/referral`).then(r => r.json()),
     enabled: !!telegramId,
   });
 
@@ -326,6 +338,64 @@ export default function Profile() {
             <ChevronRight size={16} className="text-zinc-400" />
           </button>
         </div>
+
+        {referralData && (
+          <div className="bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-100 dark:border-zinc-700 overflow-hidden" data-testid="referral-section">
+            <div className="p-4 border-b border-zinc-100 dark:border-zinc-700 flex items-center gap-2">
+              <Gift size={16} className="text-purple-500" />
+              <h2 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Реферальная программа</h2>
+            </div>
+            <div className="p-4 space-y-3">
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                Приглашайте друзей! Когда друг оплатит подписку — вы получите <b className="text-zinc-700 dark:text-zinc-300">2 дня бесплатного доступа</b> к тому же тарифу.
+              </p>
+
+              <div className="bg-zinc-50 dark:bg-zinc-900 rounded-xl p-3">
+                <p className="text-[11px] text-zinc-400 mb-1.5">Ваша ссылка:</p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 text-xs text-zinc-700 dark:text-zinc-300 truncate bg-zinc-100 dark:bg-zinc-800 rounded-lg px-2.5 py-1.5" data-testid="referral-link">
+                    {referralData.referralLink}
+                  </code>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 w-8 p-0 flex-shrink-0"
+                    data-testid="btn-copy-referral"
+                    onClick={() => {
+                      navigator.clipboard.writeText(referralData.referralLink);
+                      toast({ title: "✅ Ссылка скопирована!", duration: 2000 });
+                    }}
+                  >
+                    <Copy size={14} />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-8 w-8 p-0 flex-shrink-0"
+                    data-testid="btn-share-referral"
+                    onClick={() => {
+                      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(referralData.referralLink)}&text=${encodeURIComponent("Ищешь работу? Попробуй VacaBot — умный поиск вакансий в Telegram! 🚀")}`;
+                      window.open(shareUrl, "_blank");
+                    }}
+                  >
+                    <Share2 size={14} />
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="bg-purple-50 dark:bg-purple-950/30 rounded-xl p-3 text-center">
+                  <p className="text-lg font-bold text-purple-700 dark:text-purple-300">{referralData.totalReferred}</p>
+                  <p className="text-[11px] text-purple-500 dark:text-purple-400 mt-0.5">Приглашено</p>
+                </div>
+                <div className="bg-green-50 dark:bg-green-950/30 rounded-xl p-3 text-center">
+                  <p className="text-lg font-bold text-green-700 dark:text-green-300">{referralData.totalRewarded}</p>
+                  <p className="text-[11px] text-green-500 dark:text-green-400 mt-0.5">Наград получено</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {paidSubs.length > 0 && (
           <div className="bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-100 dark:border-zinc-700 overflow-hidden">

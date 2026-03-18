@@ -2,13 +2,14 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { eq, and, desc, ilike, or, sql } from "drizzle-orm";
 import {
-  users, vacancies, subscriptions, savedVacancies, channels, parsedMessages,
+  users, vacancies, subscriptions, savedVacancies, channels, parsedMessages, referrals,
   type User, type InsertUser,
   type Vacancy, type InsertVacancy,
   type Subscription, type InsertSubscription,
   type SavedVacancy, type InsertSavedVacancy,
   type Channel, type InsertChannel,
   type ParsedMessage, type InsertParsedMessage,
+  type Referral, type InsertReferral,
 } from "@shared/schema";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
@@ -51,6 +52,12 @@ export interface IStorage {
 
   getStarsRevenue(): Promise<{ today: number; week: number; month: number; allTime: number; totalTransactions: number }>;
   ensureVipUsers(): Promise<void>;
+
+  generateReferralCode(userId: number): Promise<string>;
+  getUserByReferralCode(code: string): Promise<User | undefined>;
+  setReferredBy(telegramId: string, referrerTelegramId: string): Promise<void>;
+  createReferralReward(referrerId: number, referredUserId: number, planId: string): Promise<Referral>;
+  getReferralStats(userId: number): Promise<{ totalReferred: number; totalRewarded: number; referrals: Referral[] }>;
 
   seedData(): Promise<void>;
 }
@@ -350,6 +357,47 @@ export class DatabaseStorage implements IStorage {
         console.error(`[VIP] Failed to ensure plan for @${u.username}:`, e);
       }
     }
+  }
+
+  async generateReferralCode(userId: number): Promise<string> {
+    const [user] = await db.select().from(users).where(eq(users.id, userId));
+    if (!user) throw new Error("User not found");
+    if (user.referralCode) return user.referralCode;
+    const code = `ref_${user.telegramId.slice(-6)}_${Math.random().toString(36).slice(2, 6)}`;
+    await db.update(users).set({ referralCode: code }).where(eq(users.id, userId));
+    return code;
+  }
+
+  async getUserByReferralCode(code: string): Promise<User | undefined> {
+    const [user] = await db.select().from(users).where(eq(users.referralCode, code));
+    return user;
+  }
+
+  async setReferredBy(telegramId: string, referrerTelegramId: string): Promise<void> {
+    await db.update(users).set({ referredBy: referrerTelegramId }).where(eq(users.telegramId, telegramId));
+  }
+
+  async createReferralReward(referrerId: number, referredUserId: number, planId: string): Promise<Referral> {
+    const [created] = await db.insert(referrals).values({
+      referrerId,
+      referredUserId,
+      planId,
+      rewardDays: 2,
+      status: "rewarded",
+    }).returning();
+    return created;
+  }
+
+  async getReferralStats(userId: number): Promise<{ totalReferred: number; totalRewarded: number; referrals: Referral[] }> {
+    const allReferrals = await db.select().from(referrals).where(eq(referrals.referrerId, userId)).orderBy(desc(referrals.createdAt));
+    const rewarded = allReferrals.filter(r => r.status === "rewarded");
+    const [user] = await db.select().from(users).where(eq(users.id, userId));
+    const referred = user ? await db.select().from(users).where(eq(users.referredBy, user.telegramId)) : [];
+    return {
+      totalReferred: referred.length,
+      totalRewarded: rewarded.length,
+      referrals: allReferrals,
+    };
   }
 
   async seedData(): Promise<void> {

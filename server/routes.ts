@@ -244,6 +244,19 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/users/:telegramId/referral", async (req, res) => {
+    try {
+      const user = await storage.getUserByTelegramId(req.params.telegramId);
+      if (!user) return res.status(404).json({ error: "User not found" });
+      const referralCode = await storage.generateReferralCode(user.id);
+      const stats = await storage.getReferralStats(user.id);
+      const referralLink = `https://t.me/VacaBota_bot?start=${referralCode}`;
+      res.json({ referralCode, referralLink, ...stats });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch referral data" });
+    }
+  });
+
   app.get("/api/channels", async (_req, res) => {
     try {
       const allChannels = await storage.getAllChannels();
