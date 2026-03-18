@@ -30,9 +30,14 @@ export default function Home() {
     queryFn: () => fetch("/api/vacancies?isRemote=true&limit=4").then(r => r.json()),
   });
 
+  const { data: statsData } = useQuery<{ total: number }>({
+    queryKey: ["/api/vacancies", { statsOnly: true }],
+    queryFn: () => fetch("/api/vacancies?limit=1").then(r => r.json()).then(d => ({ total: d.total })),
+  });
+
   const featuredVacancies = featuredData?.items || [];
   const remoteVacancies = remoteData?.items || [];
-  const total = featuredData?.total || 0;
+  const total = statsData?.total || featuredData?.total || 0;
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
