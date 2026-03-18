@@ -82,15 +82,20 @@ export default function Home() {
             />
           </form>
 
-          <div className="flex items-center gap-4 mt-4">
-            <div className="flex items-center gap-1.5 text-blue-100 text-sm">
-              <Briefcase size={14} />
-              <span><strong className="text-white">{total}+</strong> вакансий</span>
+          <div className="flex flex-col gap-3 mt-4">
+            <div className="flex items-center gap-4">
+              <div className="flex items-center gap-1.5 text-blue-100 text-sm">
+                <Briefcase size={14} />
+                <span><strong className="text-white">{total}+</strong> вакансий</span>
+              </div>
+              <div className="w-px h-4 bg-blue-400/40" />
+              <div className="flex items-center gap-1.5 text-blue-100 text-sm">
+                <TrendingUp size={14} />
+                <span>Обновляется ежедневно</span>
+              </div>
             </div>
-            <div className="w-px h-4 bg-blue-400/40" />
-            <div className="flex items-center gap-1.5 text-blue-100 text-sm">
-              <TrendingUp size={14} />
-              <span>Обновляется ежедневно</span>
+            <div className="flex items-center gap-1.5 text-blue-100 text-xs">
+              <span>🔍 поиск по более 15 каналам с постепенным добавлением новых</span>
             </div>
           </div>
         </div>
