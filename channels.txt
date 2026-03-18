@@ -16,3 +16,6 @@
 @design_vacancy
 @mari_vakansii
 @profiwork
+@vakanssii
+@job_frilance
+@newfrelans
