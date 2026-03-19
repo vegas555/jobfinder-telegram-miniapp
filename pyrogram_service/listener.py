@@ -319,20 +319,36 @@ async def run() -> None:
 
         poll_count += 1
         total_new = 0
-        for ch in resolved:
-            cid_str = str(ch["id"])
-            last_id = poll_state.get(cid_str, 0)
-            new_last = await poll_channel(app, ch["id"], ch["title"], ch.get("username"), last_id)
-            if new_last > last_id:
-                total_new += (new_last - last_id)
-                poll_state[cid_str] = new_last
+        try:
+            for ch in resolved:
+                cid_str = str(ch["id"])
+                last_id = poll_state.get(cid_str, 0)
+                new_last = await poll_channel(app, ch["id"], ch["title"], ch.get("username"), last_id)
+                if new_last > last_id:
+                    total_new += (new_last - last_id)
+                    poll_state[cid_str] = new_last
 
-        if total_new > 0:
-            save_poll_state(poll_state)
-            logger.info(f"[Poll #{poll_count}] Found ~{total_new} new message(s)")
-        else:
-            if poll_count % 10 == 0:
-                logger.info(f"[Poll #{poll_count}] No new messages (heartbeat)")
+            if total_new > 0:
+                save_poll_state(poll_state)
+                logger.info(f"[Poll #{poll_count}] Found ~{total_new} new message(s)")
+            else:
+                if poll_count % 10 == 0:
+                    logger.info(f"[Poll #{poll_count}] No new messages (heartbeat)")
+        except FloodWait as e:
+            logger.warning(f"[Poll] FloodWait {e.value}s — pausing polls")
+            await asyncio.sleep(e.value + 1)
+        except Exception as e:
+            logger.error(f"[Poll] Fatal error in poll cycle: {type(e).__name__}: {e}")
+            logger.info("[Poll] Attempting reconnection in 10s...")
+            await asyncio.sleep(10)
+            try:
+                logger.info("[Poll] Reconnecting to Telegram...")
+                await app.stop()
+                await asyncio.sleep(2)
+                await app.start()
+                logger.info("[Poll] ✅ Reconnected successfully")
+            except Exception as reconnect_err:
+                logger.error(f"[Poll] Reconnection failed: {reconnect_err} — will retry next cycle")
 
     logger.info("[Pyrogram] Shutting down...")
     try:
