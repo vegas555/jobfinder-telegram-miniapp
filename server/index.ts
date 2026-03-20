@@ -3,6 +3,8 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { setupWebhook } from "./bot";
+import { spawn } from "child_process";
+import { join } from "path";
 
 const app = express();
 const httpServer = createServer(app);
@@ -100,6 +102,40 @@ app.use((req, res, next) => {
     () => {
       log(`serving on port ${port}`);
       setupWebhook().catch(e => console.error("[Bot] Webhook setup error:", e));
+
+      if (process.env.NODE_ENV === "production") {
+        startChannelListener();
+      }
     },
   );
 })();
+
+function startChannelListener(): void {
+  const scriptPath = join(process.cwd(), "pyrogram_service", "listener.py");
+  console.log("[Listener] Starting Channel Listener (production mode)...");
+
+  const proc = spawn("python3", [scriptPath], {
+    env: { ...process.env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  proc.stdout?.on("data", (data: Buffer) => {
+    const lines = data.toString().split("\n").filter(Boolean);
+    for (const line of lines) console.log(`[Listener] ${line}`);
+  });
+
+  proc.stderr?.on("data", (data: Buffer) => {
+    const lines = data.toString().split("\n").filter(Boolean);
+    for (const line of lines) console.error(`[Listener] ${line}`);
+  });
+
+  proc.on("close", (code) => {
+    console.warn(`[Listener] Process exited with code ${code}. Restarting in 15s...`);
+    setTimeout(startChannelListener, 15000);
+  });
+
+  proc.on("error", (err) => {
+    console.error(`[Listener] Failed to start: ${err.message}. Retrying in 15s...`);
+    setTimeout(startChannelListener, 15000);
+  });
+}
