@@ -752,7 +752,7 @@ export async function registerRoutes(
         aiRateLimits.set(userKey, { count: 1, resetAt: now + AI_RATE_WINDOW_MS });
       }
 
-      const apiKey = process.env.AI_API_KEY;
+      const apiKey = process.env.NEAR_AI_API_KEY || process.env.AI_API_KEY;
       if (!apiKey) {
         return res.status(500).json({ error: "AI service not configured" });
       }
@@ -775,14 +775,14 @@ export async function registerRoutes(
         })),
       ];
 
-      const response = await fetch("https://api.near.ai/v1/chat/completions", {
+      const response = await fetch("https://cloud.near.ai/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: "fireworks::accounts/fireworks/models/qwen3-235b-a22b",
+          model: "qwen3-235b-a22b",
           messages: apiMessages,
           max_tokens: 2000,
           temperature: 0.7,
@@ -791,8 +791,14 @@ export async function registerRoutes(
 
       if (!response.ok) {
         const errorText = await response.text();
-        console.error("[AI] NEAR AI API error:", response.status, errorText);
-        return res.status(502).json({ error: "AI service error" });
+        console.error("[AI] cloud.near.ai error:", response.status, errorText);
+        let userMsg = "AI service error";
+        try {
+          const errJson = JSON.parse(errorText);
+          if (errJson.detail) userMsg = errJson.detail;
+          else if (errJson.error?.message) userMsg = errJson.error.message;
+        } catch {}
+        return res.status(502).json({ error: userMsg });
       }
 
       const data = await response.json();
