@@ -752,7 +752,7 @@ export async function registerRoutes(
         aiRateLimits.set(userKey, { count: 1, resetAt: now + AI_RATE_WINDOW_MS });
       }
 
-      const apiKey = process.env.NEAR_AI_API_KEY;
+      const apiKey = process.env.AI_API_KEY;
       if (!apiKey) {
         return res.status(500).json({ error: "AI service not configured" });
       }
