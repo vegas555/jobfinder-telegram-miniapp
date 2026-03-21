@@ -712,5 +712,98 @@ export async function registerRoutes(
     }
   });
 
+  const aiRateLimits = new Map<string, { count: number; resetAt: number }>();
+  const AI_RATE_LIMIT = 20;
+  const AI_RATE_WINDOW_MS = 60 * 60 * 1000;
+
+  app.post("/api/ai/chat", async (req, res) => {
+    try {
+      const { telegramId, messages } = req.body;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      if (!messages || !Array.isArray(messages) || messages.length === 0) {
+        return res.status(400).json({ error: "messages required" });
+      }
+
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user) return res.status(404).json({ error: "User not found" });
+
+      const ADMIN_TELEGRAM_IDS = ["7085470065"];
+      const isAdmin = ADMIN_TELEGRAM_IDS.includes(String(telegramId)) || user.isAdmin;
+      const hasProAccess = isAdmin || (
+        user.planId === "pro" &&
+        user.planExpiresAt &&
+        new Date(user.planExpiresAt) > new Date()
+      );
+
+      if (!hasProAccess) {
+        return res.status(403).json({ error: "PRO plan required" });
+      }
+
+      const now = Date.now();
+      const userKey = String(telegramId);
+      const rateEntry = aiRateLimits.get(userKey);
+      if (rateEntry && rateEntry.resetAt > now) {
+        if (rateEntry.count >= AI_RATE_LIMIT) {
+          const minutesLeft = Math.ceil((rateEntry.resetAt - now) / 60000);
+          return res.status(429).json({ error: `Лимит запросов исчерпан. Попробуйте через ${minutesLeft} мин.` });
+        }
+        rateEntry.count++;
+      } else {
+        aiRateLimits.set(userKey, { count: 1, resetAt: now + AI_RATE_WINDOW_MS });
+      }
+
+      const apiKey = process.env.NEAR_AI_API_KEY;
+      if (!apiKey) {
+        return res.status(500).json({ error: "AI service not configured" });
+      }
+
+      const systemPrompt = `Ты — VacaBot AI, умный карьерный ассистент внутри Telegram Mini App для поиска вакансий. Ты помогаешь пользователям:
+- Составлять и улучшать резюме
+- Готовиться к собеседованиям
+- Анализировать вакансии и подбирать подходящие
+- Писать сопроводительные письма
+- Давать карьерные советы и рекомендации
+- Оценивать уровень зарплат на рынке
+
+Отвечай на русском языке. Будь конкретным, полезным и дружелюбным. Давай структурированные ответы с примерами когда уместно. Не используй Markdown-заголовки (#), вместо этого выделяй структуру через эмодзи и жирный текст.`;
+
+      const apiMessages = [
+        { role: "system", content: systemPrompt },
+        ...messages.slice(-20).map((m: any) => ({
+          role: m.role === "user" ? "user" : "assistant",
+          content: String(m.content).slice(0, 4000),
+        })),
+      ];
+
+      const response = await fetch("https://api.near.ai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: "fireworks::accounts/fireworks/models/qwen3-235b-a22b",
+          messages: apiMessages,
+          max_tokens: 2000,
+          temperature: 0.7,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        console.error("[AI] NEAR AI API error:", response.status, errorText);
+        return res.status(502).json({ error: "AI service error" });
+      }
+
+      const data = await response.json();
+      const aiMessage = data.choices?.[0]?.message?.content || "Извините, не удалось получить ответ.";
+
+      res.json({ message: aiMessage });
+    } catch (e) {
+      console.error("[AI] Chat error:", e);
+      res.status(500).json({ error: "AI service error" });
+    }
+  });
+
   return httpServer;
 }

@@ -16,6 +16,7 @@ A Telegram Mini App for job searching with subscription plans paid via Telegram 
 - **Vacancies** — searchable, filterable job listings with category/remote filters
 - **Vacancy Detail** — full job description with contact info (gated by subscription)
 - **Plans** — 3 subscription tiers paid via Telegram Stars
+- **AI Assistant** — AI career assistant powered by NEAR AI (Pro plan only)
 - **Saved** — bookmark vacancies (Pro plan only)
 - **Profile** — user info, current plan, payment history
 - **Channel Parsing** — auto-parse Telegram channels for vacancy posts
@@ -28,7 +29,7 @@ A Telegram Mini App for job searching with subscription plans paid via Telegram 
 |----------|-------|---------|----------|
 | Free     | 0     | —       | 3 vacancies/day, no contacts |
 | Basic    | 250   | 7 days  | Unlimited view + contacts |
-| Pro      | 1300  | 30 days | Basic + alerts + save vacancies |
+| Pro      | 1300  | 30 days | Basic + AI assistant + alerts + save vacancies |
 
 ## Channel Parsing & Spam Filter
 
@@ -98,6 +99,9 @@ shared/
 - `POST /api/subscriptions/create-invoice` — Create Stars payment invoice
 - `POST /api/subscriptions/confirm` — Confirm successful payment
 - `GET /api/users/:telegramId/subscriptions` — Payment history
+
+### AI Assistant
+- `POST /api/ai/chat` — Chat with AI career assistant (Pro plan only, 20 requests/hour limit)
 
 ### Channels & Parsing
 - `GET /api/channels` — List all channels

@@ -1,11 +1,11 @@
 import { Link, useLocation } from "wouter";
-import { Home, Search, Bookmark, User, Star } from "lucide-react";
+import { Home, Search, Bookmark, User, Star, Bot } from "lucide-react";
 
 const navItems = [
   { path: "/", icon: Home, label: "Главная" },
   { path: "/vacancies", icon: Search, label: "Вакансии" },
+  { path: "/ai", icon: Bot, label: "ИИ" },
   { path: "/saved", icon: Bookmark, label: "Сохранённые" },
-  { path: "/plans", icon: Star, label: "Тарифы" },
   { path: "/profile", icon: User, label: "Профиль" },
 ];
 
