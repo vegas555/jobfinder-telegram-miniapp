@@ -775,14 +775,14 @@ export async function registerRoutes(
         })),
       ];
 
-      const response = await fetch("https://cloud.near.ai/v1/chat/completions", {
+      const response = await fetch("https://cloud-api.near.ai/v1/chat/completions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: "qwen3-235b-a22b",
+          model: "deepseek-ai/DeepSeek-V3.1",
           messages: apiMessages,
           max_tokens: 2000,
           temperature: 0.7,
