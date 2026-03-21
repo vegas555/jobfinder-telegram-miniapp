@@ -57,103 +57,104 @@ export default function Vacancies() {
 
   return (
     <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 pb-24">
-      <div className="bg-white dark:bg-zinc-900 sticky top-0 z-30 border-b border-zinc-100 dark:border-zinc-800 px-4 pt-10 pb-3">
-        <div className="max-w-lg mx-auto">
+      <div className="bg-white dark:bg-zinc-900 sticky top-0 z-30 border-b border-zinc-100 dark:border-zinc-800 pt-10 pb-3">
+        <div className="max-w-lg mx-auto px-4">
           <div className="flex items-center justify-between mb-3">
             <h1 className="text-xl font-bold text-zinc-900 dark:text-zinc-100">Вакансии</h1>
-          <button
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="p-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            data-testid="btn-refresh-vacancies"
-            title="Обновить вакансии"
-          >
-            <RefreshCw size={18} className={`text-zinc-600 dark:text-zinc-400 ${isFetching ? "animate-spin" : ""}`} />
-          </button>
-        </div>
-        <div className="relative">
-          <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
-          <Input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Должность, компания..."
-            className="pl-9 h-10 bg-zinc-50 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 rounded-xl text-sm"
-            data-testid="input-search-vacancies"
-          />
-          {search && (
-            <button onClick={() => { setSearch(""); setDebouncedSearch(""); }} className="absolute right-3 top-1/2 -translate-y-1/2">
-              <X size={15} className="text-zinc-400" />
-            </button>
-          )}
-        </div>
-
-        <div className="flex items-center gap-2 mt-2.5 overflow-x-auto scrollbar-hide pb-0.5">
-          <button
-            onClick={() => setShowCategories(!showCategories)}
-            className={`flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-medium border transition-all flex-shrink-0 ${
-              showCategories || selectedCategory !== "all"
-                ? "bg-blue-600 text-white border-blue-600"
-                : "bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700"
-            }`}
-            data-testid="btn-filter-categories"
-          >
-            <SlidersHorizontal size={12} />
-            Категория
-            <ChevronDown size={11} className={`transition-transform ${showCategories ? "rotate-180" : ""}`} />
-          </button>
-
-          <button
-            onClick={() => setIsRemote(!isRemote)}
-            className={`flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-medium border transition-all flex-shrink-0 ${
-              isRemote
-                ? "bg-emerald-500 text-white border-emerald-500"
-                : "bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700"
-            }`}
-            data-testid="btn-filter-remote"
-          >
-            <Wifi size={12} />
-            Удалённо
-          </button>
-
-          {activeFilters.length > 0 && (
             <button
-              onClick={() => { setSelectedCategory("all"); setIsRemote(false); setSearch(""); setDebouncedSearch(""); }}
-              className="flex items-center gap-1 px-3 h-8 rounded-full text-xs font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-500 border border-zinc-200 dark:border-zinc-700 flex-shrink-0"
-              data-testid="btn-clear-filters"
+              onClick={() => refetch()}
+              disabled={isFetching}
+              className="p-2 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              data-testid="btn-refresh-vacancies"
+              title="Обновить вакансии"
             >
-              <X size={11} /> Сбросить
+              <RefreshCw size={18} className={`text-zinc-600 dark:text-zinc-400 ${isFetching ? "animate-spin" : ""}`} />
             </button>
-          )}
-        </div>
+          </div>
 
-        {showCategories && (
-          <div className="flex gap-2 mt-2 overflow-x-auto scrollbar-hide pb-0.5">
+          <div className="relative">
+            <Search size={17} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none" />
+            <Input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Должность, компания..."
+              className="pl-9 h-10 bg-zinc-50 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700 rounded-xl text-sm"
+              data-testid="input-search-vacancies"
+            />
+            {search && (
+              <button onClick={() => { setSearch(""); setDebouncedSearch(""); }} className="absolute right-3 top-1/2 -translate-y-1/2">
+                <X size={15} className="text-zinc-400" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 mt-2.5 overflow-x-auto scrollbar-hide pb-0.5">
             <button
-              onClick={() => { setSelectedCategory("all"); setShowCategories(false); }}
-              className={`px-3 h-7 rounded-full text-xs font-medium border transition-all flex-shrink-0 ${
-                selectedCategory === "all"
+              onClick={() => setShowCategories(!showCategories)}
+              className={`flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-medium border transition-all flex-shrink-0 ${
+                showCategories || selectedCategory !== "all"
                   ? "bg-blue-600 text-white border-blue-600"
                   : "bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700"
               }`}
+              data-testid="btn-filter-categories"
             >
-              Все
+              <SlidersHorizontal size={12} />
+              Категория
+              <ChevronDown size={11} className={`transition-transform ${showCategories ? "rotate-180" : ""}`} />
             </button>
-            {CATEGORIES.map(cat => (
+
+            <button
+              onClick={() => setIsRemote(!isRemote)}
+              className={`flex items-center gap-1.5 px-3 h-8 rounded-full text-xs font-medium border transition-all flex-shrink-0 ${
+                isRemote
+                  ? "bg-emerald-500 text-white border-emerald-500"
+                  : "bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700"
+              }`}
+              data-testid="btn-filter-remote"
+            >
+              <Wifi size={12} />
+              Удалённо
+            </button>
+
+            {activeFilters.length > 0 && (
               <button
-                key={cat.id}
-                onClick={() => { setSelectedCategory(cat.id); setShowCategories(false); }}
-                className={`flex items-center gap-1.5 px-3 h-7 rounded-full text-xs font-medium border transition-all flex-shrink-0 ${
-                  selectedCategory === cat.id
+                onClick={() => { setSelectedCategory("all"); setIsRemote(false); setSearch(""); setDebouncedSearch(""); }}
+                className="flex items-center gap-1 px-3 h-8 rounded-full text-xs font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-500 border border-zinc-200 dark:border-zinc-700 flex-shrink-0"
+                data-testid="btn-clear-filters"
+              >
+                <X size={11} /> Сбросить
+              </button>
+            )}
+          </div>
+
+          {showCategories && (
+            <div className="flex gap-2 mt-2 overflow-x-auto scrollbar-hide pb-0.5">
+              <button
+                onClick={() => { setSelectedCategory("all"); setShowCategories(false); }}
+                className={`px-3 h-7 rounded-full text-xs font-medium border transition-all flex-shrink-0 ${
+                  selectedCategory === "all"
                     ? "bg-blue-600 text-white border-blue-600"
                     : "bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700"
                 }`}
-                data-testid={`filter-cat-${cat.id}`}
               >
-                {cat.icon} {cat.label}
+                Все
               </button>
-            ))}
-          </div>
-        )}
+              {CATEGORIES.map(cat => (
+                <button
+                  key={cat.id}
+                  onClick={() => { setSelectedCategory(cat.id); setShowCategories(false); }}
+                  className={`flex items-center gap-1.5 px-3 h-7 rounded-full text-xs font-medium border transition-all flex-shrink-0 ${
+                    selectedCategory === cat.id
+                      ? "bg-blue-600 text-white border-blue-600"
+                      : "bg-white dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border-zinc-200 dark:border-zinc-700"
+                  }`}
+                  data-testid={`filter-cat-${cat.id}`}
+                >
+                  {cat.icon} {cat.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

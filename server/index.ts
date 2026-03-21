@@ -94,9 +94,7 @@ app.use((req, res, next) => {
   // It is the only port that is not firewalled.
   const port = parseInt(process.env.PORT || "5000", 10);
   
-  // Detect production by checking WEBAPP_URL (same logic as listener.py)
-  const webappUrl = process.env.WEBAPP_URL || "";
-  const isProduction = webappUrl.includes("replit.app");
+  const isProduction = process.env.NODE_ENV === "production";
 
   httpServer.listen(
     {
