@@ -126,6 +126,43 @@ export default function Home() {
           </button>
         </div>
 
+        <div className="bg-gradient-to-br from-purple-600 via-purple-700 to-indigo-800 rounded-2xl p-5 mb-6 text-white overflow-hidden relative">
+          <div className="absolute -top-8 -right-8 w-32 h-32 bg-white/10 rounded-full blur-3xl" />
+          <div className="relative z-10">
+            <div className="flex items-start gap-3 mb-3">
+              <div className="bg-purple-500/40 p-2.5 rounded-xl">
+                <Sparkles size={20} className="text-yellow-300" />
+              </div>
+              <div className="flex-1">
+                <h3 className="font-bold text-[16px] leading-tight">ИИ-ассистент для карьеры</h3>
+                <p className="text-purple-100 text-sm mt-2 leading-snug">
+                  Получайте персональные рекомендации по вакансиям, помощь с резюме, подготовкой к собеседованиям и анализом зарплат на рынке
+                </p>
+                <p className="text-purple-200 text-xs mt-3 font-medium">Только в тарифе ПРО ✨</p>
+                {dbUser?.planId === "pro" ? (
+                  <Button
+                    onClick={() => navigate("/ai")}
+                    size="sm"
+                    className="mt-3 bg-yellow-400 text-purple-900 hover:bg-yellow-300 font-semibold text-sm h-8"
+                    data-testid="btn-open-ai"
+                  >
+                    Открыть ИИ →
+                  </Button>
+                ) : (
+                  <Button
+                    onClick={() => navigate("/plans")}
+                    size="sm"
+                    className="mt-3 bg-white text-purple-700 hover:bg-purple-50 font-semibold text-sm h-8"
+                    data-testid="btn-ai-upgrade"
+                  >
+                    Выбрать ПРО →
+                  </Button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div className="mb-6">
           <div className="flex items-center justify-between mb-3">
             <h2 className="font-bold text-zinc-900 dark:text-zinc-100 text-[17px]">Свежие вакансии</h2>
@@ -190,43 +227,6 @@ export default function Home() {
             </div>
           </div>
         )}
-
-        <div className="bg-gradient-to-br from-purple-600 via-purple-700 to-indigo-800 rounded-2xl p-5 mb-6 text-white overflow-hidden relative">
-          <div className="absolute -top-8 -right-8 w-32 h-32 bg-white/10 rounded-full blur-3xl" />
-          <div className="relative z-10">
-            <div className="flex items-start gap-3 mb-3">
-              <div className="bg-purple-500/40 p-2.5 rounded-xl">
-                <Sparkles size={20} className="text-yellow-300" />
-              </div>
-              <div className="flex-1">
-                <h3 className="font-bold text-[16px] leading-tight">ИИ-ассистент для карьеры</h3>
-                <p className="text-purple-100 text-sm mt-2 leading-snug">
-                  Получайте персональные рекомендации по вакансиям, помощь с резюме, подготовкой к собеседованиям и анализом зарплат на рынке
-                </p>
-                <p className="text-purple-200 text-xs mt-3 font-medium">Только в тарифе ПРО ✨</p>
-                {dbUser?.planId === "pro" ? (
-                  <Button
-                    onClick={() => navigate("/ai")}
-                    size="sm"
-                    className="mt-3 bg-yellow-400 text-purple-900 hover:bg-yellow-300 font-semibold text-sm h-8"
-                    data-testid="btn-open-ai"
-                  >
-                    Открыть ИИ →
-                  </Button>
-                ) : (
-                  <Button
-                    onClick={() => navigate("/plans")}
-                    size="sm"
-                    className="mt-3 bg-white text-purple-700 hover:bg-purple-50 font-semibold text-sm h-8"
-                    data-testid="btn-ai-upgrade"
-                  >
-                    Выбрать ПРО →
-                  </Button>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
 
         {dbUser?.planId === "free" && (
           <div className="bg-gradient-to-r from-blue-600 to-indigo-600 rounded-2xl p-4 mb-6 text-white">
