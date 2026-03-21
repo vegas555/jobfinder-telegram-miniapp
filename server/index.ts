@@ -93,6 +93,11 @@ app.use((req, res, next) => {
   // this serves both the API and the client.
   // It is the only port that is not firewalled.
   const port = parseInt(process.env.PORT || "5000", 10);
+  
+  // Detect production by checking WEBAPP_URL (same logic as listener.py)
+  const webappUrl = process.env.WEBAPP_URL || "";
+  const isProduction = webappUrl.includes("replit.app");
+
   httpServer.listen(
     {
       port,
@@ -103,7 +108,7 @@ app.use((req, res, next) => {
       log(`serving on port ${port}`);
       setupWebhook().catch(e => console.error("[Bot] Webhook setup error:", e));
 
-      if (process.env.NODE_ENV === "production") {
+      if (isProduction) {
         startChannelListener();
       }
     },
