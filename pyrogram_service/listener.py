@@ -26,6 +26,7 @@ try:
         PeerIdInvalid,
         UsernameNotOccupied,
         UsernameInvalid,
+        AuthKeyDuplicated,
     )
 except ImportError as e:
     print(f"[ERROR] Missing package: {e}")
@@ -209,6 +210,16 @@ async def poll_channel(app: Client, chat_id: int, chat_title: str, chat_username
 
 
 async def run() -> None:
+    is_production = os.environ.get("LISTENER_SOURCE") == "node"
+
+    if not is_production:
+        webapp_url = os.environ.get("WEBAPP_URL", "")
+        if webapp_url and "replit.app" in webapp_url:
+            logger.info("[Pyrogram] Production deployment detected — dev listener will not start.")
+            logger.info("[Pyrogram] The listener runs inside the production deployment.")
+            logger.info("[Pyrogram] To force dev listener, unset WEBAPP_URL or remove 'replit.app' from it.")
+            return
+
     api_id_str = os.environ.get("TELEGRAM_API_ID")
     api_hash = os.environ.get("TELEGRAM_API_HASH")
     session_string = os.environ.get("PYROGRAM_SESSION_STRING", "").strip()
@@ -226,25 +237,67 @@ async def run() -> None:
         logger.error(f"TELEGRAM_API_ID must be a number, got: {api_id_str!r}")
         sys.exit(1)
 
+    is_production = os.environ.get("LISTENER_SOURCE") == "node"
     use_string_session = bool(session_string)
     if use_string_session:
         logger.info("[Pyrogram] Using PYROGRAM_SESSION_STRING")
     else:
         logger.info("[Pyrogram] No session string — will use file session")
 
-    app = Client(
-        name="vacabot_listener",
-        api_id=api_id,
-        api_hash=api_hash,
-        session_string=session_string if use_string_session else None,
-    ) if use_string_session else Client(
-        name=str(Path(__file__).parent / "session" / "vacabot_user"),
-        api_id=api_id,
-        api_hash=api_hash,
-    )
+    def create_client() -> Client:
+        if use_string_session:
+            return Client(
+                name="vacabot_listener",
+                api_id=api_id,
+                api_hash=api_hash,
+                session_string=session_string,
+            )
+        return Client(
+            name=str(Path(__file__).parent / "session" / "vacabot_user"),
+            api_id=api_id,
+            api_hash=api_hash,
+        )
 
-    logger.info("[Pyrogram] Connecting...")
-    await app.start()
+    app: Client | None = None
+    max_auth_retries = 10 if is_production else 3
+    for attempt in range(1, max_auth_retries + 1):
+        try:
+            app = create_client()
+            logger.info(f"[Pyrogram] Connecting (attempt {attempt}/{max_auth_retries})...")
+            await app.start()
+            break
+        except AuthKeyDuplicated:
+            if app:
+                try:
+                    await app.stop()
+                except Exception:
+                    pass
+                app = None
+            wait = 60 if is_production else 30
+            logger.warning(f"[Pyrogram] AUTH_KEY_DUPLICATED — another instance is using this session. Retrying in {wait}s (attempt {attempt}/{max_auth_retries})")
+            if attempt == max_auth_retries:
+                if not is_production:
+                    logger.info("[Pyrogram] Dev mode: giving up — production listener is handling it")
+                    return
+                logger.error("[Pyrogram] Max retries reached, exiting")
+                sys.exit(1)
+            await asyncio.sleep(wait)
+        except Exception as e:
+            logger.error(f"[Pyrogram] Connection error: {type(e).__name__}: {e}")
+            if app:
+                try:
+                    await app.stop()
+                except Exception:
+                    pass
+                app = None
+            if attempt == max_auth_retries:
+                sys.exit(1)
+            await asyncio.sleep(15)
+
+    if not app:
+        logger.error("[Pyrogram] Failed to connect")
+        return
+
     me = await app.get_me()
     logger.info(f"[Pyrogram] ✅ Connected as: {me.first_name} (@{me.username or 'no username'}, ID: {me.id})")
 

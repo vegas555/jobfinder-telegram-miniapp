@@ -110,12 +110,16 @@ app.use((req, res, next) => {
   );
 })();
 
+let listenerRestartCount = 0;
+
 function startChannelListener(): void {
   const scriptPath = join(process.cwd(), "pyrogram_service", "listener.py");
-  console.log("[Listener] Starting Channel Listener (production mode)...");
+  listenerRestartCount++;
+  const attempt = listenerRestartCount;
+  console.log(`[Listener] Starting Channel Listener (production, attempt #${attempt})...`);
 
   const proc = spawn("python3", [scriptPath], {
-    env: { ...process.env },
+    env: { ...process.env, LISTENER_SOURCE: "node" },
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -126,16 +130,17 @@ function startChannelListener(): void {
 
   proc.stderr?.on("data", (data: Buffer) => {
     const lines = data.toString().split("\n").filter(Boolean);
-    for (const line of lines) console.error(`[Listener] ${line}`);
+    for (const line of lines) console.log(`[Listener:err] ${line}`);
   });
 
   proc.on("close", (code) => {
-    console.warn(`[Listener] Process exited with code ${code}. Restarting in 15s...`);
-    setTimeout(startChannelListener, 15000);
+    const delay = Math.min(30, 15 * attempt);
+    console.log(`[Listener] Process exited with code ${code}. Restarting in ${delay}s...`);
+    setTimeout(startChannelListener, delay * 1000);
   });
 
   proc.on("error", (err) => {
-    console.error(`[Listener] Failed to start: ${err.message}. Retrying in 15s...`);
-    setTimeout(startChannelListener, 15000);
+    console.log(`[Listener] Failed to spawn: ${err.message}. Retrying in 30s...`);
+    setTimeout(startChannelListener, 30000);
   });
 }
