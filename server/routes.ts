@@ -757,6 +757,48 @@ export async function registerRoutes(
         return res.status(500).json({ error: "AI service not configured" });
       }
 
+      // Extract last user message for vacancy search
+      const lastUserMsg = [...messages].reverse().find((m: any) => m.role === "user");
+      const lastUserText = lastUserMsg ? String(lastUserMsg.content) : "";
+
+      // Detect if user is asking about vacancies
+      const vacancyKeywords = ["вакансии", "вакансию", "вакансия", "работа", "работу", "работе", "работы", "найди", "покажи", "ищу", "подбери", "предложи", "есть ли", "vacancy", "job", "джуниор", "junior", "senior", "разработчик", "менеджер", "дизайнер", "маркетолог", "программист", "аналитик", "smm", "удалённо", "remote", "оффер"];
+      const isVacancyQuery = vacancyKeywords.some(kw => lastUserText.toLowerCase().includes(kw));
+
+      let vacancyContext = "";
+      if (isVacancyQuery) {
+        try {
+          // Extract search keyword from the user's message (first meaningful words)
+          const searchWords = lastUserText.replace(/[^\w\sа-яёА-ЯЁ]/gi, " ").split(/\s+/).filter(w => w.length > 3 && !["мне", "меня", "нужны", "нужно", "нужна", "дай", "хочу", "этот", "этом", "этой", "этого", "боте", "этом", "буду"].includes(w.toLowerCase())).slice(0, 3).join(" ");
+
+          const [searchResults, recentResults] = await Promise.all([
+            searchWords ? storage.getVacancies({ search: searchWords, limit: 8 }) : Promise.resolve([]),
+            storage.getVacancies({ limit: 10 }),
+          ]);
+
+          // Merge and deduplicate
+          const seen = new Set<number>();
+          const allVacancies = [...searchResults, ...recentResults].filter(v => {
+            if (seen.has(v.id)) return false;
+            seen.add(v.id);
+            return true;
+          }).slice(0, 12);
+
+          if (allVacancies.length > 0) {
+            const formatted = allVacancies.map((v, i) => {
+              const salary = v.salary || "не указана";
+              const location = v.isRemote ? "Удалённо" : (v.location || "не указано");
+              const contact = v.contactTelegram ? `Контакт: ${v.contactTelegram}` : (v.contactEmail ? `Email: ${v.contactEmail}` : "");
+              return `${i + 1}. **${v.title}**\n   Компания: ${v.company || "не указана"} | Локация: ${location} | Зарплата: ${salary}\n   ${v.description ? v.description.slice(0, 200) + (v.description.length > 200 ? "..." : "") : ""}\n   ${contact}`;
+            }).join("\n\n");
+
+            vacancyContext = `\n\n📋 АКТУАЛЬНЫЕ ВАКАНСИИ В БАЗЕ VACABOT (всего найдено: ${allVacancies.length}):\n\n${formatted}\n\nИспользуй эти вакансии в своих ответах когда пользователь спрашивает о работе. Называй конкретные вакансии из списка выше.`;
+          }
+        } catch (err) {
+          console.error("[AI] Failed to fetch vacancies for context:", err);
+        }
+      }
+
       const systemPrompt = `Ты — VacaBot AI, умный карьерный ассистент внутри Telegram Mini App для поиска вакансий. Ты помогаешь пользователям:
 - Составлять и улучшать резюме
 - Готовиться к собеседованиям
@@ -764,8 +806,9 @@ export async function registerRoutes(
 - Писать сопроводительные письма
 - Давать карьерные советы и рекомендации
 - Оценивать уровень зарплат на рынке
+- Находить подходящие вакансии из базы данных бота
 
-Отвечай на русском языке. Будь конкретным, полезным и дружелюбным. Давай структурированные ответы с примерами когда уместно. Не используй Markdown-заголовки (#), вместо этого выделяй структуру через эмодзи и жирный текст.`;
+Отвечай на русском языке. Будь конкретным, полезным и дружелюбным. Давай структурированные ответы с примерами когда уместно. Не используй Markdown-заголовки (#), вместо этого выделяй структуру через эмодзи и жирный текст.${vacancyContext}`;
 
       const apiMessages = [
         { role: "system", content: systemPrompt },
