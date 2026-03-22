@@ -210,15 +210,14 @@ async def poll_channel(app: Client, chat_id: int, chat_title: str, chat_username
 
 
 async def run() -> None:
-    is_production = os.environ.get("LISTENER_SOURCE") == "node"
+    # If spawned by Node/Express server, skip — Express should not run listener.
+    # The listener runs ONLY as the Channel Listener workflow to avoid AUTH_KEY_DUPLICATED
+    # during production deployments where multiple Express instances start simultaneously.
+    if os.environ.get("LISTENER_SOURCE") == "node":
+        logger.info("[Pyrogram] Spawned by Express — skipping. Use the Channel Listener workflow instead.")
+        return
 
-    if not is_production:
-        webapp_url = os.environ.get("WEBAPP_URL", "")
-        if webapp_url and "replit.app" in webapp_url:
-            logger.info("[Pyrogram] Production deployment detected — dev listener will not start.")
-            logger.info("[Pyrogram] The listener runs inside the production deployment.")
-            logger.info("[Pyrogram] To force dev listener, unset WEBAPP_URL or remove 'replit.app' from it.")
-            return
+    logger.info("[Pyrogram] Starting as Channel Listener workflow → will forward events to server")
 
     api_id_str = os.environ.get("TELEGRAM_API_ID")
     api_hash = os.environ.get("TELEGRAM_API_HASH")
@@ -237,7 +236,9 @@ async def run() -> None:
         logger.error(f"TELEGRAM_API_ID must be a number, got: {api_id_str!r}")
         sys.exit(1)
 
-    is_production = os.environ.get("LISTENER_SOURCE") == "node"
+    # Running as workflow — always use persistent retry mode (many retries, long wait)
+    # so the listener survives until production is redeployed without the competing listener.
+    is_production = True
     use_string_session = bool(session_string)
     if use_string_session:
         logger.info("[Pyrogram] Using PYROGRAM_SESSION_STRING")
