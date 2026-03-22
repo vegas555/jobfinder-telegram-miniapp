@@ -236,9 +236,6 @@ async def run() -> None:
         logger.error(f"TELEGRAM_API_ID must be a number, got: {api_id_str!r}")
         sys.exit(1)
 
-    # Running as workflow — always use persistent retry mode (many retries, long wait)
-    # so the listener survives until production is redeployed without the competing listener.
-    is_production = True
     use_string_session = bool(session_string)
     if use_string_session:
         logger.info("[Pyrogram] Using PYROGRAM_SESSION_STRING")
@@ -259,44 +256,47 @@ async def run() -> None:
             api_hash=api_hash,
         )
 
+    async def stop_client(client: Client | None) -> None:
+        """Safely stop a Pyrogram client, ignoring errors."""
+        if client is None:
+            return
+        try:
+            await client.stop()
+        except Exception:
+            pass
+        # Extra wait so the OS can fully close the TCP socket before next attempt.
+        await asyncio.sleep(5)
+
     app: Client | None = None
-    max_auth_retries = 10 if is_production else 3
-    for attempt in range(1, max_auth_retries + 1):
+    attempt = 0
+    # Retry delays: first 3 attempts every 3 minutes, then every 10 minutes.
+    # We NEVER call sys.exit() — script must stay alive so Replit doesn't restart
+    # it immediately and create a second competing process.
+    while True:
+        attempt += 1
+        wait_after = 180 if attempt <= 3 else 600  # 3 min, then 10 min
         try:
             app = create_client()
-            logger.info(f"[Pyrogram] Connecting (attempt {attempt}/{max_auth_retries})...")
+            logger.info(f"[Pyrogram] Connecting (attempt {attempt})...")
             await app.start()
+            logger.info("[Pyrogram] ✅ Connected successfully")
             break
         except AuthKeyDuplicated:
-            if app:
-                try:
-                    await app.stop()
-                except Exception:
-                    pass
-                app = None
-            wait = 60 if is_production else 30
-            logger.warning(f"[Pyrogram] AUTH_KEY_DUPLICATED — another instance is using this session. Retrying in {wait}s (attempt {attempt}/{max_auth_retries})")
-            if attempt == max_auth_retries:
-                if not is_production:
-                    logger.info("[Pyrogram] Dev mode: giving up — production listener is handling it")
-                    return
-                logger.error("[Pyrogram] Max retries reached, exiting")
-                sys.exit(1)
-            await asyncio.sleep(wait)
+            await stop_client(app)
+            app = None
+            logger.warning(
+                f"[Pyrogram] AUTH_KEY_DUPLICATED — session is still occupied by another "
+                f"process. Waiting {wait_after}s before retry (attempt {attempt})."
+            )
+            await asyncio.sleep(wait_after)
         except Exception as e:
+            await stop_client(app)
+            app = None
             logger.error(f"[Pyrogram] Connection error: {type(e).__name__}: {e}")
-            if app:
-                try:
-                    await app.stop()
-                except Exception:
-                    pass
-                app = None
-            if attempt == max_auth_retries:
-                sys.exit(1)
-            await asyncio.sleep(15)
+            await asyncio.sleep(60)
 
     if not app:
-        logger.error("[Pyrogram] Failed to connect")
+        logger.error("[Pyrogram] Could not connect — giving up")
         return
 
     me = await app.get_me()
