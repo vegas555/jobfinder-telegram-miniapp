@@ -249,6 +249,10 @@ export default function Profile() {
   const [subPlanId, setSubPlanId] = useState("basic");
   const [subExpiresAt, setSubExpiresAt] = useState("");
   const [subStars, setSubStars] = useState("0");
+  const [subscriberFilter, setSubscriberFilter] = useState("");
+  const [subscriberPlanFilter, setSubscriberPlanFilter] = useState("all");
+  const [selectedSubscriberId, setSelectedSubscriberId] = useState<string | null>(null);
+  const [selectedSubscriberHistory, setSelectedSubscriberHistory] = useState<any[] | null>(null);
 
   const addSubscriber = useMutation({
     mutationFn: async () => apiRequest("POST", "/api/admin/subscribers", {
@@ -288,6 +292,13 @@ export default function Profile() {
       toast({ title: "Подписчик удалён" });
     },
   });
+
+  const loadHistory = async (telegramIdValue: string) => {
+    const res = await fetch(`/api/admin/subscribers/${encodeURIComponent(telegramIdValue)}/subscriptions?telegramId=${telegramId}`);
+    const data = await res.json();
+    setSelectedSubscriberId(telegramIdValue);
+    setSelectedSubscriberHistory(data.subscriptions || []);
+  };
 
   if (isLoading) {
     return (
@@ -643,23 +654,61 @@ export default function Profile() {
                   <Input placeholder="Имя" value={subFirstName} onChange={e => setSubFirstName(e.target.value)} data-testid="input-subscriber-firstname" />
                   <Input placeholder="Stars" value={subStars} onChange={e => setSubStars(e.target.value)} data-testid="input-subscriber-stars" />
                 </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input placeholder="Фильтр по имени / ID" value={subscriberFilter} onChange={e => setSubscriberFilter(e.target.value)} data-testid="input-subscriber-filter" />
+                  <Select value={subscriberPlanFilter} onValueChange={setSubscriberPlanFilter}>
+                    <SelectTrigger data-testid="select-subscriber-plan-filter"><SelectValue placeholder="Все тарифы" /></SelectTrigger>
+                    <SelectContent>
+                      {["all", "free", "basic", "pro"].map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <Button onClick={() => addSubscriber.mutate()} disabled={addSubscriber.isPending} data-testid="button-add-subscriber">Добавить подписчика</Button>
                 <div className="space-y-2 max-h-72 overflow-auto">
-                  {(subscriberStats?.users || []).map((u) => (
+                  {(subscriberStats?.users || [])
+                    .filter((u) => {
+                      const haystack = `${u.telegramId} ${u.username || ""} ${u.firstName || ""} ${u.lastName || ""}`.toLowerCase();
+                      const matchesText = !subscriberFilter || haystack.includes(subscriberFilter.toLowerCase());
+                      const matchesPlan = subscriberPlanFilter === "all" || (u.latestSubscription?.planId || u.planId || "free") === subscriberPlanFilter;
+                      return matchesText && matchesPlan;
+                    })
+                    .map((u) => (
                     <div key={u.telegramId} className="rounded-xl border border-zinc-100 dark:border-zinc-700 p-3 bg-zinc-50 dark:bg-zinc-900/40" data-testid={`row-subscriber-${u.telegramId}`}>
                       <div className="flex items-center justify-between gap-2">
                         <div>
                           <p className="font-medium text-zinc-900 dark:text-zinc-100 text-sm">{u.firstName || u.username || u.telegramId}</p>
                           <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{u.telegramId} • {u.planId || "free"}{u.isActiveSubscriber ? " • active" : ""}</p>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap justify-end">
                           <Select value={u.latestSubscription?.planId || u.planId || "free"} onValueChange={(planId) => updateSubscriber.mutate({ telegramId: u.telegramId, planId })}>
                             <SelectTrigger className="w-24 h-8" data-testid={`select-subscriber-plan-${u.telegramId}`}><SelectValue /></SelectTrigger>
                             <SelectContent>{["free", "basic", "pro"].map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
                           </Select>
+                          <Button size="sm" variant="outline" onClick={() => loadHistory(u.telegramId)} data-testid={`button-history-subscriber-${u.telegramId}`}>История</Button>
                           <Button size="sm" variant="destructive" onClick={() => deleteSubscriber.mutate(u.telegramId)} data-testid={`button-delete-subscriber-${u.telegramId}`}>Удалить</Button>
                         </div>
                       </div>
+                      {selectedSubscriberId === u.telegramId && selectedSubscriberHistory && (
+                        <div className="mt-3 rounded-lg bg-white dark:bg-zinc-950/60 border border-zinc-200 dark:border-zinc-700 p-3">
+                          <p className="text-xs font-semibold text-zinc-700 dark:text-zinc-300 mb-2">История подписок</p>
+                          <div className="space-y-2">
+                            {selectedSubscriberHistory.length === 0 ? (
+                              <p className="text-xs text-zinc-400">Нет подписок</p>
+                            ) : selectedSubscriberHistory.map((s: any) => (
+                              <div key={s.id} className="flex items-center justify-between gap-3 text-xs" data-testid={`subscription-row-${s.id}`}>
+                                <div>
+                                  <p className="font-medium text-zinc-800 dark:text-zinc-200">{s.planId} • {s.status}</p>
+                                  <p className="text-zinc-500">{s.expiresAt ? new Date(s.expiresAt).toLocaleString("ru-RU") : "без срока"}</p>
+                                </div>
+                                <div className="text-right text-zinc-500">
+                                  <p>⭐ {s.starsAmount}</p>
+                                  <p>ID {s.id}</p>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>

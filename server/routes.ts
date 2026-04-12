@@ -224,6 +224,21 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/admin/subscribers/:telegramId/subscriptions", async (req, res) => {
+    try {
+      const { telegramId } = req.query;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      const admin = await storage.getUserByTelegramId(String(telegramId));
+      if (!admin?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      const target = await storage.getUserByTelegramId(decodeURIComponent(req.params.telegramId));
+      if (!target) return res.status(404).json({ error: "User not found" });
+      const subscriptions = await storage.getUserSubscriptions(target.id);
+      res.json({ user: target, subscriptions });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch subscription history" });
+    }
+  });
+
   app.post("/api/admin/subscribers", async (req, res) => {
     try {
       const { telegramId, subscriberTelegramId, username, firstName, lastName, planId, expiresAt, starsSpent } = req.body;
