@@ -310,6 +310,11 @@ export default function Profile() {
   });
 
   const loadHistory = async (telegramIdValue: string) => {
+    if (selectedSubscriberId === telegramIdValue) {
+      setSelectedSubscriberId(null);
+      setSelectedSubscriberHistory(null);
+      return;
+    }
     const res = await fetch(`/api/admin/subscribers/${encodeURIComponent(telegramIdValue)}/subscriptions?telegramId=${telegramId}`);
     const data = await res.json();
     setSelectedSubscriberId(telegramIdValue);
