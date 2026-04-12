@@ -48,6 +48,11 @@ export default function Vacancies() {
 
   const vacancies = data?.items || [];
   const total = data?.total || 0;
+  const currentSearchParams = new URLSearchParams({
+    ...(selectedCategory !== "all" ? { category: selectedCategory } : {}),
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    ...(isRemote ? { isRemote: "true" } : {}),
+  }).toString();
 
   const activeFilters = [
     selectedCategory !== "all" && CATEGORIES.find(c => c.id === selectedCategory)?.label,
@@ -213,7 +218,7 @@ export default function Vacancies() {
               <VacancyCard
                 key={v.id}
                 vacancy={v}
-                onClick={() => navigate(`/vacancy/${v.id}`)}
+                onClick={() => navigate(`/vacancy/${v.id}${currentSearchParams ? `?${currentSearchParams}` : ""}`)}
               />
             ))}
           </div>

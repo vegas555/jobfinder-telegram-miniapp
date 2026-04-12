@@ -64,6 +64,8 @@ export default function VacancyDetail() {
       toast({ title: isSaved ? "Убрано из сохранённых" : "Сохранено!", duration: 2000 });
     },
   });
+  const backParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+  const backPath = `/vacancies${backParams.toString() ? `?${backParams.toString()}` : ""}`;
 
   if (isLoading) {
     return (
@@ -97,7 +99,7 @@ export default function VacancyDetail() {
       <div className="bg-white dark:bg-zinc-900 sticky top-0 z-30 border-b border-zinc-100 dark:border-zinc-800 px-4 pt-10 pb-3">
         <div className="flex items-center justify-between">
           <button
-            onClick={() => navigate("/vacancies")}
+            onClick={() => navigate(backPath)}
             className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 text-sm font-medium"
             data-testid="btn-back"
           >
@@ -241,7 +243,7 @@ export default function VacancyDetail() {
                   <div className="flex gap-2">
                     <button
                       onClick={() => {
-                        const handle = vacancy.contactTelegram.replace("@", "");
+                        const handle = (vacancy.contactTelegram || "").replace("@", "");
                         navigator.clipboard.writeText(handle).then(() => {
                           toast({ title: "Скопировано!", duration: 2000 });
                         }).catch(() => {
@@ -255,7 +257,7 @@ export default function VacancyDetail() {
                     </button>
                     <button
                       onClick={() => {
-                        const handle = vacancy.contactTelegram.replace("@", "");
+                        const handle = (vacancy.contactTelegram || "").replace("@", "");
                         const tgUrl = `https://t.me/${handle}`;
                         if (window.Telegram?.WebApp) {
                           window.Telegram.WebApp.openLink(tgUrl);
