@@ -197,6 +197,133 @@ export async function registerRoutes(
     }
   });
 
+  app.get("/api/admin/subscribers", async (req, res) => {
+    try {
+      const { telegramId } = req.query;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      const users = await storage.getUsers();
+      const subscriptions = await storage.getAllSubscriptions();
+      const activeMap = new Map<number, boolean>();
+      const latestMap = new Map<number, (typeof subscriptions)[number]>();
+      for (const sub of subscriptions) {
+        if (!latestMap.has(sub.userId)) latestMap.set(sub.userId, sub);
+        if (sub.status === "paid" && sub.expiresAt && new Date(sub.expiresAt) > new Date()) activeMap.set(sub.userId, true);
+      }
+      res.json({
+        totalUsers: users.length,
+        activeSubscribers: users.filter(u => activeMap.has(u.id)).length,
+        users: users.map(u => {
+          const latest = latestMap.get(u.id) || null;
+          return { ...u, latestSubscription: latest, isActiveSubscriber: activeMap.has(u.id) };
+        }),
+      });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to fetch subscribers" });
+    }
+  });
+
+  app.post("/api/admin/subscribers", async (req, res) => {
+    try {
+      const { telegramId, subscriberTelegramId, username, firstName, lastName, planId, expiresAt, starsSpent } = req.body;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      const user = await storage.getUserByTelegramId(String(telegramId));
+      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      if (!subscriberTelegramId || !planId || !expiresAt) return res.status(400).json({ error: "subscriberTelegramId, planId and expiresAt required" });
+      const existing = await storage.getUserByTelegramId(String(subscriberTelegramId));
+      const target = existing ?? await storage.createUser({
+        telegramId: String(subscriberTelegramId),
+        username: username || null,
+        firstName: firstName || null,
+        lastName: lastName || null,
+        photoUrl: null,
+        planId,
+        planExpiresAt: new Date(expiresAt),
+        starsSpent: starsSpent ?? 0,
+        isAdmin: false,
+        referredBy: null,
+        referralCode: null,
+      });
+      const updated = existing ? await storage.updateUser(String(subscriberTelegramId), { username: username || existing.username, firstName: firstName || existing.firstName, lastName: lastName || existing.lastName, planId, planExpiresAt: new Date(expiresAt), starsSpent: starsSpent ?? existing.starsSpent ?? 0 }) : target;
+      const sub = await storage.createSubscription({ userId: updated.id, planId, starsAmount: starsSpent ?? 0, status: "paid", expiresAt: new Date(expiresAt) });
+      res.json({ user: updated, subscription: sub });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to create subscriber" });
+    }
+  });
+
+  app.patch("/api/admin/subscribers/:telegramId", async (req, res) => {
+    try {
+      const { telegramId } = req.body;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      const admin = await storage.getUserByTelegramId(String(telegramId));
+      if (!admin?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      const targetTelegramId = decodeURIComponent(req.params.telegramId);
+      const { planId, expiresAt, username, firstName, lastName } = req.body;
+      const target = await storage.getUserByTelegramId(targetTelegramId);
+      if (!target) return res.status(404).json({ error: "User not found" });
+      const updated = await storage.updateUser(targetTelegramId, {
+        username: username ?? target.username,
+        firstName: firstName ?? target.firstName,
+        lastName: lastName ?? target.lastName,
+        ...(planId ? { planId } : {}),
+        ...(expiresAt ? { planExpiresAt: new Date(expiresAt) } : {}),
+      });
+      res.json(updated);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to update subscriber" });
+    }
+  });
+
+  app.delete("/api/admin/subscribers/:telegramId", async (req, res) => {
+    try {
+      const { telegramId } = req.body;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      const admin = await storage.getUserByTelegramId(String(telegramId));
+      if (!admin?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      await storage.deleteUser(decodeURIComponent(req.params.telegramId));
+      res.json({ ok: true });
+    } catch (e) {
+      res.status(500).json({ error: "Failed to delete subscriber" });
+    }
+  });
+
+  app.get("/api/admin/subscribers/export", async (req, res) => {
+    try {
+      const { telegramId } = req.query;
+      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      const admin = await storage.getUserByTelegramId(String(telegramId));
+      if (!admin?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      const users = await storage.getUsers();
+      const subs = await storage.getAllSubscriptions();
+      const latest = new Map<number, (typeof subs)[number]>();
+      for (const sub of subs) if (!latest.has(sub.userId)) latest.set(sub.userId, sub);
+      const rows = users.map(u => {
+        const s = latest.get(u.id);
+        return {
+          telegramId: u.telegramId,
+          username: u.username || "",
+          firstName: u.firstName || "",
+          lastName: u.lastName || "",
+          planId: u.planId || "",
+          planExpiresAt: u.planExpiresAt ? new Date(u.planExpiresAt).toISOString() : "",
+          isAdmin: u.isAdmin ? "yes" : "no",
+          starsSpent: u.starsSpent ?? 0,
+          latestSubscriptionStatus: s?.status || "",
+          latestSubscriptionPlan: s?.planId || "",
+          latestSubscriptionExpiresAt: s?.expiresAt ? new Date(s.expiresAt).toISOString() : "",
+        };
+      });
+      const csv = [Object.keys(rows[0] || { telegramId: "" }).join(","), ...rows.map(r => Object.values(r).map(v => `\"${String(v).replace(/\"/g, '\"\"')}\"`).join(","))].join("\\n");
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", "attachment; filename=subscribers.csv");
+      res.send(csv);
+    } catch (e) {
+      res.status(500).json({ error: "Failed to export subscribers" });
+    }
+  });
+
   app.post("/api/users/:telegramId/saved/:vacancyId", async (req, res) => {
     try {
       const user = await storage.getUserByTelegramId(req.params.telegramId);

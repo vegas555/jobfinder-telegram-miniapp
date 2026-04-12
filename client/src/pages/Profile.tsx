@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTelegramContext } from "@/lib/telegram-context";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -70,6 +71,34 @@ export default function Profile() {
     queryKey: ["/api/admin/bot-balance", telegramId],
     queryFn: () => fetch(`/api/admin/bot-balance?telegramId=${telegramId}`).then(r => r.json()),
     enabled: isAdmin && !!telegramId,
+  });
+
+  const { data: subscriberStats, refetch: refetchSubscribers } = useQuery<{
+    totalUsers: number;
+    activeSubscribers: number;
+    users: Array<{
+      telegramId: string;
+      username: string | null;
+      firstName: string | null;
+      lastName: string | null;
+      planId: string | null;
+      planExpiresAt: string | null;
+      isAdmin: boolean;
+      starsSpent: number | null;
+      latestSubscription: {
+        id: number;
+        planId: string;
+        starsAmount: number;
+        status: string;
+        expiresAt: string | null;
+      } | null;
+      isActiveSubscriber: boolean;
+    }>;
+  }>({
+    queryKey: ["/api/admin/subscribers", telegramId],
+    queryFn: () => fetch(`/api/admin/subscribers?telegramId=${telegramId}`).then(r => r.json()),
+    enabled: isAdmin && !!telegramId,
+    refetchInterval: 60000,
   });
 
   const { data: pyrogramStatus, refetch: refetchChannels, isRefetching: isRefetchingChannels } = useQuery<{
@@ -210,6 +239,53 @@ export default function Profile() {
     },
     onError: (err: Error) => {
       toast({ title: "Не удалось изменить статус", description: parseServerError(err), variant: "destructive" });
+    },
+  });
+
+  const [subTelegramId, setSubTelegramId] = useState("");
+  const [subUsername, setSubUsername] = useState("");
+  const [subFirstName, setSubFirstName] = useState("");
+  const [subLastName, setSubLastName] = useState("");
+  const [subPlanId, setSubPlanId] = useState("basic");
+  const [subExpiresAt, setSubExpiresAt] = useState("");
+  const [subStars, setSubStars] = useState("0");
+
+  const addSubscriber = useMutation({
+    mutationFn: async () => apiRequest("POST", "/api/admin/subscribers", {
+      telegramId: String(telegramId),
+      subscriberTelegramId: subTelegramId,
+      username: subUsername || null,
+      firstName: subFirstName || null,
+      lastName: subLastName || null,
+      planId: subPlanId,
+      expiresAt: subExpiresAt,
+      starsSpent: Number(subStars) || 0,
+    }),
+    onSuccess: async () => {
+      await refetchSubscribers();
+      toast({ title: "Подписчик добавлен" });
+    },
+    onError: () => toast({ title: "Ошибка", description: "Не удалось добавить подписчика", variant: "destructive" }),
+  });
+
+  const updateSubscriber = useMutation({
+    mutationFn: async ({ telegramId: subId, planId, expiresAt }: { telegramId: string; planId?: string; expiresAt?: string }) =>
+      apiRequest("PATCH", `/api/admin/subscribers/${encodeURIComponent(subId)}`, {
+        telegramId: String(telegramId),
+        planId,
+        expiresAt,
+      }),
+    onSuccess: async () => {
+      await refetchSubscribers();
+      toast({ title: "Подписка обновлена" });
+    },
+  });
+
+  const deleteSubscriber = useMutation({
+    mutationFn: async (subId: string) => apiRequest("DELETE", `/api/admin/subscribers/${encodeURIComponent(subId)}`, { telegramId: String(telegramId) }),
+    onSuccess: async () => {
+      await refetchSubscribers();
+      toast({ title: "Подписчик удалён" });
     },
   });
 
@@ -525,6 +601,69 @@ export default function Profile() {
                     </div>
                   ))}
                 </div>
+
+              <div className="p-4 space-y-3" data-testid="admin-subscribers">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="font-semibold text-zinc-900 dark:text-zinc-100 text-sm">Подписчики</p>
+                    <p className="text-xs text-zinc-500 dark:text-zinc-400">Управление тарифами и сроками</p>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={async () => {
+                      const res = await fetch(`/api/admin/subscribers/export?telegramId=${telegramId}`);
+                      const blob = await res.blob();
+                      const url = URL.createObjectURL(blob);
+                      window.open(url, "_blank");
+                    }}
+                    data-testid="btn-export-subscribers"
+                  >
+                    Выгрузка CSV
+                  </Button>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="bg-zinc-50 dark:bg-zinc-900 rounded-xl p-3 text-center">
+                    <p className="text-lg font-bold text-zinc-900 dark:text-zinc-100">{subscriberStats?.totalUsers ?? 0}</p>
+                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Всего подписчиков</p>
+                  </div>
+                  <div className="bg-emerald-50 dark:bg-emerald-950/30 rounded-xl p-3 text-center">
+                    <p className="text-lg font-bold text-emerald-700 dark:text-emerald-300">{subscriberStats?.activeSubscribers ?? 0}</p>
+                    <p className="text-[11px] text-emerald-600 dark:text-emerald-400">Активные подписки</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Input placeholder="Telegram ID" value={subTelegramId} onChange={e => setSubTelegramId(e.target.value)} data-testid="input-subscriber-telegram-id" />
+                  <Select value={subPlanId} onValueChange={setSubPlanId}>
+                    <SelectTrigger data-testid="select-subscriber-plan"><SelectValue placeholder="Тариф" /></SelectTrigger>
+                    <SelectContent>{["free", "basic", "pro"].map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
+                  </Select>
+                  <Input placeholder="Username" value={subUsername} onChange={e => setSubUsername(e.target.value)} data-testid="input-subscriber-username" />
+                  <Input placeholder="Expires at" value={subExpiresAt} onChange={e => setSubExpiresAt(e.target.value)} data-testid="input-subscriber-expires" />
+                  <Input placeholder="Имя" value={subFirstName} onChange={e => setSubFirstName(e.target.value)} data-testid="input-subscriber-firstname" />
+                  <Input placeholder="Stars" value={subStars} onChange={e => setSubStars(e.target.value)} data-testid="input-subscriber-stars" />
+                </div>
+                <Button onClick={() => addSubscriber.mutate()} disabled={addSubscriber.isPending} data-testid="button-add-subscriber">Добавить подписчика</Button>
+                <div className="space-y-2 max-h-72 overflow-auto">
+                  {(subscriberStats?.users || []).map((u) => (
+                    <div key={u.telegramId} className="rounded-xl border border-zinc-100 dark:border-zinc-700 p-3 bg-zinc-50 dark:bg-zinc-900/40" data-testid={`row-subscriber-${u.telegramId}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <p className="font-medium text-zinc-900 dark:text-zinc-100 text-sm">{u.firstName || u.username || u.telegramId}</p>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">{u.telegramId} • {u.planId || "free"}{u.isActiveSubscriber ? " • active" : ""}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Select value={u.latestSubscription?.planId || u.planId || "free"} onValueChange={(planId) => updateSubscriber.mutate({ telegramId: u.telegramId, planId })}>
+                            <SelectTrigger className="w-24 h-8" data-testid={`select-subscriber-plan-${u.telegramId}`}><SelectValue /></SelectTrigger>
+                            <SelectContent>{["free", "basic", "pro"].map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
+                          </Select>
+                          <Button size="sm" variant="destructive" onClick={() => deleteSubscriber.mutate(u.telegramId)} data-testid={`button-delete-subscriber-${u.telegramId}`}>Удалить</Button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
 
                 <div className="mt-3 bg-gradient-to-r from-amber-100 to-yellow-100 dark:from-amber-950/60 dark:to-yellow-950/60 rounded-xl p-3" data-testid="bot-balance-section">
                   <div className="flex items-center justify-between mb-2">

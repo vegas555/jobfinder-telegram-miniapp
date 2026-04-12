@@ -17,8 +17,10 @@ export const db = drizzle(pool);
 
 export interface IStorage {
   getUserByTelegramId(telegramId: string): Promise<User | undefined>;
+  getUsers(): Promise<User[]>;
   createUser(user: InsertUser): Promise<User>;
   updateUser(telegramId: string, data: Partial<InsertUser>): Promise<User>;
+  deleteUser(telegramId: string): Promise<void>;
   getProUsers(): Promise<User[]>;
 
   getVacancies(filters?: { category?: string; search?: string; isRemote?: boolean; limit?: number; offset?: number }): Promise<Vacancy[]>;
@@ -31,6 +33,9 @@ export interface IStorage {
   createSubscription(sub: InsertSubscription): Promise<Subscription>;
   updateSubscriptionStatus(id: number, status: string, paymentId?: string): Promise<void>;
   getUserSubscriptions(userId: number): Promise<Subscription[]>;
+  getAllSubscriptions(): Promise<Subscription[]>;
+  updateSubscription(id: number, data: Partial<InsertSubscription>): Promise<Subscription>;
+  deleteSubscription(id: number): Promise<void>;
 
   saveVacancy(userId: number, vacancyId: number): Promise<void>;
   unsaveVacancy(userId: number, vacancyId: number): Promise<void>;
@@ -82,6 +87,10 @@ export class DatabaseStorage implements IStorage {
     return user;
   }
 
+  async getUsers(): Promise<User[]> {
+    return db.select().from(users).orderBy(desc(users.createdAt));
+  }
+
   async createUser(user: InsertUser): Promise<User> {
     const [created] = await db.insert(users).values(user).returning();
     return created;
@@ -90,6 +99,10 @@ export class DatabaseStorage implements IStorage {
   async updateUser(telegramId: string, data: Partial<InsertUser>): Promise<User> {
     const [updated] = await db.update(users).set(data).where(eq(users.telegramId, telegramId)).returning();
     return updated;
+  }
+
+  async deleteUser(telegramId: string): Promise<void> {
+    await db.delete(users).where(eq(users.telegramId, telegramId));
   }
 
   async getProUsers(): Promise<User[]> {
@@ -191,6 +204,19 @@ export class DatabaseStorage implements IStorage {
 
   async getUserSubscriptions(userId: number): Promise<Subscription[]> {
     return db.select().from(subscriptions).where(eq(subscriptions.userId, userId)).orderBy(desc(subscriptions.createdAt));
+  }
+
+  async getAllSubscriptions(): Promise<Subscription[]> {
+    return db.select().from(subscriptions).orderBy(desc(subscriptions.createdAt));
+  }
+
+  async updateSubscription(id: number, data: Partial<InsertSubscription>): Promise<Subscription> {
+    const [updated] = await db.update(subscriptions).set(data).where(eq(subscriptions.id, id)).returning();
+    return updated;
+  }
+
+  async deleteSubscription(id: number): Promise<void> {
+    await db.delete(subscriptions).where(eq(subscriptions.id, id));
   }
 
   async saveVacancy(userId: number, vacancyId: number): Promise<void> {
