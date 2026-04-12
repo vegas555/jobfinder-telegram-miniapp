@@ -253,6 +253,8 @@ export default function Profile() {
   const [subscriberPlanFilter, setSubscriberPlanFilter] = useState("all");
   const [selectedSubscriberId, setSelectedSubscriberId] = useState<string | null>(null);
   const [selectedSubscriberHistory, setSelectedSubscriberHistory] = useState<any[] | null>(null);
+  const [editingExpiryFor, setEditingExpiryFor] = useState<string | null>(null);
+  const [expiryDraft, setExpiryDraft] = useState("");
 
   const addSubscriber = useMutation({
     mutationFn: async () => apiRequest("POST", "/api/admin/subscribers", {
@@ -283,6 +285,20 @@ export default function Profile() {
       await refetchSubscribers();
       toast({ title: "Подписка обновлена" });
     },
+  });
+
+  const saveExpiry = useMutation({
+    mutationFn: async ({ telegramId: subId, expiresAt }: { telegramId: string; expiresAt: string }) =>
+      apiRequest("PATCH", `/api/admin/subscribers/${encodeURIComponent(subId)}`, {
+        telegramId: String(telegramId),
+        expiresAt,
+      }),
+    onSuccess: async () => {
+      await refetchSubscribers();
+      setEditingExpiryFor(null);
+      toast({ title: "Срок подписки обновлён" });
+    },
+    onError: () => toast({ title: "Ошибка", description: "Не удалось обновить срок подписки", variant: "destructive" }),
   });
 
   const deleteSubscriber = useMutation({
@@ -684,6 +700,46 @@ export default function Profile() {
                             <SelectTrigger className="w-24 h-8" data-testid={`select-subscriber-plan-${u.telegramId}`}><SelectValue /></SelectTrigger>
                             <SelectContent>{["free", "basic", "pro"].map(v => <SelectItem key={v} value={v}>{v}</SelectItem>)}</SelectContent>
                           </Select>
+                          {editingExpiryFor === u.telegramId ? (
+                            <>
+                              <Input
+                                type="datetime-local"
+                                className="w-48 h-8"
+                                value={expiryDraft}
+                                onChange={e => setExpiryDraft(e.target.value)}
+                                data-testid={`input-subscriber-expiry-${u.telegramId}`}
+                              />
+                              <Button
+                                size="sm"
+                                onClick={() => saveExpiry.mutate({ telegramId: u.telegramId, expiresAt: expiryDraft })}
+                                disabled={!expiryDraft || saveExpiry.isPending}
+                                data-testid={`button-save-expiry-${u.telegramId}`}
+                              >
+                                Сохранить
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setEditingExpiryFor(null)}
+                                data-testid={`button-cancel-expiry-${u.telegramId}`}
+                              >
+                                Отмена
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setEditingExpiryFor(u.telegramId);
+                                const base = u.latestSubscription?.expiresAt || u.planExpiresAt;
+                                setExpiryDraft(base ? new Date(base).toISOString().slice(0, 16) : "");
+                              }}
+                              data-testid={`button-edit-expiry-${u.telegramId}`}
+                            >
+                              Срок
+                            </Button>
+                          )}
                           <Button size="sm" variant="outline" onClick={() => loadHistory(u.telegramId)} data-testid={`button-history-subscriber-${u.telegramId}`}>История</Button>
                           <Button size="sm" variant="destructive" onClick={() => deleteSubscriber.mutate(u.telegramId)} data-testid={`button-delete-subscriber-${u.telegramId}`}>Удалить</Button>
                         </div>
