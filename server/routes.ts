@@ -174,8 +174,10 @@ export async function registerRoutes(
       const expiresAt = new Date();
       expiresAt.setDate(expiresAt.getDate() + durationDays);
 
+      const userPlanId = planId === "pro_weekly" ? "pro" : planId;
+
       const user = await storage.updateUser(telegramId, {
-        planId,
+        planId: userPlanId,
         planExpiresAt: expiresAt,
       });
 
@@ -1089,7 +1091,8 @@ IT и разработка, Маркетинг и SMM, Дизайн, Финан�
 
 - Free (бесплатно): базовый просмотр вакансий
 - Basic (250 Telegram Stars/неделю): контакты работодателей, без рекламы
-- Pro (500 Telegram Stars/неделю): всё из Basic + ИИ-ассистент карьеры
+- Pro на 1 неделю (500 Telegram Stars): всё из Basic + ИИ-ассистент карьеры
+- Pro на 1 месяц (1300 Telegram Stars): всё из Basic + ИИ-ассистент карьеры
 
 ## Telegram-бот
 
@@ -1157,7 +1160,8 @@ IT и разработка, Маркетинг и SMM, Дизайн, Финан�
   <ul>
     <li><strong>Free (бесплатно)</strong> — базовый просмотр вакансий без рекламных объявлений работодателей.</li>
     <li><strong>Basic (250 Telegram Stars в неделю)</strong> — доступ к контактам работодателей (email, Telegram), приоритетный просмотр вакансий.</li>
-    <li><strong>Pro (500 Telegram Stars в неделю)</strong> — всё из Basic плюс ИИ-ассистент для карьеры на базе DeepSeek AI.</li>
+    <li><strong>Pro на 1 неделю (500 Telegram Stars)</strong> — всё из Basic плюс ИИ-ассистент для карьеры на базе DeepSeek AI.</li>
+    <li><strong>Pro на 1 месяц (1300 Telegram Stars)</strong> — всё из Basic плюс ИИ-ассистент для карьеры, выгоднее при длительном использовании.</li>
   </ul>
   <p>Оплата производится в Telegram Stars — внутренней валюте Telegram. <a href="${SITE_URL}/plans">Выбрать тариф</a>.</p>
 

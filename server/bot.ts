@@ -450,10 +450,12 @@ async function handleSuccessfulPayment(
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + durationDays);
 
+  const userPlanId = planId === "pro_weekly" ? "pro" : planId;
+
   try {
     await storage.updateSubscriptionStatus(parseInt(subscriptionId), "paid", payment.telegram_payment_charge_id);
     await storage.updateUser(String(userId), {
-      planId,
+      planId: userPlanId,
       planExpiresAt: expiresAt,
       starsSpent: (await storage.getUserByTelegramId(String(userId)))!.starsSpent! + payment.total_amount,
     });
@@ -487,11 +489,12 @@ async function handleSuccessfulPayment(
           } else {
             const rewardDays = 2;
             const now = new Date();
-            const planTiers: Record<string, number> = { free: 0, basic: 1, pro: 2 };
+            const planTiers: Record<string, number> = { free: 0, basic: 1, pro: 2, pro_weekly: 2 };
             const referrerTier = planTiers[referrer.planId || "free"] ?? 0;
             const rewardTier = planTiers[planId] ?? 0;
 
-            const rewardPlanId = rewardTier >= referrerTier ? planId : (referrer.planId || planId);
+            const effectivePlanId = planId === "pro_weekly" ? "pro" : planId;
+            const rewardPlanId = rewardTier >= referrerTier ? effectivePlanId : (referrer.planId || effectivePlanId);
 
             let referrerExpiry: Date;
             if (referrer.planExpiresAt && referrer.planExpiresAt > now) {

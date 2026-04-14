@@ -26,17 +26,17 @@ const planBadgeColors = {
   pro: "bg-purple-50 text-purple-700 dark:bg-purple-950 dark:text-purple-300",
 };
 
+const VISIBLE_PLANS = ["free", "basic", "pro"] as const;
+
 export default function Plans() {
   const { dbUser, tgUser, refreshUser } = useTelegramContext();
   const { tg } = useTelegram();
   const { toast } = useToast();
   const [processingPlanId, setProcessingPlanId] = useState<string | null>(null);
+  const [proVariant, setProVariant] = useState<"pro_weekly" | "pro">("pro_weekly");
 
-  // True Mini App: has real Telegram user data in initData
   const hasTgUser = !!(tg && (tg as any).initDataUnsafe?.user);
-  // openInvoice is supported since WebApp v6.1
   const supportsOpenInvoice = hasTgUser && !!(tg as any).isVersionAtLeast?.('6.1');
-  // Show "Open in Telegram" button when not in real Mini App or no invoice support
   const isWebVersion = !hasTgUser;
 
   const subscribeMutation = useMutation({
@@ -57,7 +57,6 @@ export default function Plans() {
       }
 
       if (supportsOpenInvoice) {
-        // Native invoice UI — available since Telegram Mini App v6.1
         return new Promise<void>((resolve, reject) => {
           tg!.openInvoice(
             invoiceData.invoiceUrl,
@@ -85,8 +84,6 @@ export default function Plans() {
           );
         });
       } else {
-        // Fallback for web or old Mini App version (< 6.1):
-        // Open invoice URL directly — payment confirmed via bot webhook (successful_payment)
         window.open(invoiceData.invoiceUrl, "_blank");
         toast({
           title: "Открываем оплату в Telegram",
@@ -130,16 +127,20 @@ export default function Plans() {
       </div>
 
       <div className="max-w-lg mx-auto px-4 pt-5 space-y-4">
-        {Object.values(PLANS).map((plan) => {
-          const Icon = planIcons[plan.id as keyof typeof planIcons];
-          const gradientClass = planColors[plan.id as keyof typeof planColors];
-          const badgeClass = planBadgeColors[plan.id as keyof typeof planBadgeColors];
-          const isCurrent = currentPlanId === plan.id;
-          const isPro = plan.id === "pro";
+        {VISIBLE_PLANS.map((planKey) => {
+          const plan = PLANS[planKey];
+          const Icon = planIcons[planKey];
+          const gradientClass = planColors[planKey];
+          const badgeClass = planBadgeColors[planKey];
+          const isCurrent = currentPlanId === planKey;
+          const isPro = planKey === "pro";
+
+          const activePlanId = isPro ? proVariant : planKey;
+          const activePlan = PLANS[activePlanId as keyof typeof PLANS];
 
           return (
             <div
-              key={plan.id}
+              key={planKey}
               className={`relative bg-white dark:bg-zinc-800 rounded-2xl border-2 overflow-hidden transition-all ${
                 isCurrent
                   ? "border-blue-500 dark:border-blue-500"
@@ -147,7 +148,7 @@ export default function Plans() {
                   ? "border-purple-300 dark:border-purple-700"
                   : "border-zinc-100 dark:border-zinc-700"
               }`}
-              data-testid={`plan-card-${plan.id}`}
+              data-testid={`plan-card-${planKey}`}
             >
               {isPro && !isCurrent && (
                 <div className="absolute top-0 right-0 bg-purple-500 text-white text-[10px] font-bold px-3 py-1 rounded-bl-xl">
@@ -169,15 +170,42 @@ export default function Plans() {
                     <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-[17px]">{plan.name}</h3>
                     <div className="flex items-center gap-2 mt-0.5">
                       <span className={`inline-flex items-center gap-1 text-sm font-bold px-2 py-0.5 rounded-lg ${badgeClass}`}>
-                        {plan.id !== "free" && <span>⭐</span>}
-                        {plan.price}
+                        {planKey !== "free" && <span>⭐</span>}
+                        {isPro ? activePlan.price : plan.price}
                       </span>
-                      {plan.period && (
-                        <span className="text-xs text-zinc-400">{plan.period}</span>
+                      {(isPro ? activePlan.period : plan.period) && (
+                        <span className="text-xs text-zinc-400">{isPro ? activePlan.period : plan.period}</span>
                       )}
                     </div>
                   </div>
                 </div>
+
+                {isPro && (
+                  <div className="flex gap-2 mb-4 p-1 bg-zinc-100 dark:bg-zinc-700/60 rounded-xl">
+                    <button
+                      onClick={() => setProVariant("pro_weekly")}
+                      className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-all ${
+                        proVariant === "pro_weekly"
+                          ? "bg-white dark:bg-zinc-600 text-purple-700 dark:text-purple-300 shadow-sm"
+                          : "text-zinc-500 dark:text-zinc-400"
+                      }`}
+                      data-testid="btn-pro-weekly"
+                    >
+                      1 неделя · 500 ⭐
+                    </button>
+                    <button
+                      onClick={() => setProVariant("pro")}
+                      className={`flex-1 py-2 rounded-lg text-xs font-semibold transition-all ${
+                        proVariant === "pro"
+                          ? "bg-white dark:bg-zinc-600 text-purple-700 dark:text-purple-300 shadow-sm"
+                          : "text-zinc-500 dark:text-zinc-400"
+                      }`}
+                      data-testid="btn-pro-monthly"
+                    >
+                      1 месяц · 1300 ⭐
+                    </button>
+                  </div>
+                )}
 
                 <div className="space-y-2 mb-5">
                   {plan.features.map((feature, i) => (
@@ -190,7 +218,7 @@ export default function Plans() {
                   ))}
                 </div>
 
-                {plan.id === "free" ? (
+                {planKey === "free" ? (
                   <div className={`w-full h-10 rounded-xl flex items-center justify-center text-sm font-medium ${
                     isCurrent
                       ? "bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400"
@@ -205,12 +233,12 @@ export default function Plans() {
                   </div>
                 ) : (
                   <Button
-                    onClick={() => subscribeMutation.mutate(plan.id)}
+                    onClick={() => subscribeMutation.mutate(activePlanId)}
                     disabled={subscribeMutation.isPending}
                     className={`w-full h-10 font-semibold bg-gradient-to-r ${gradientClass} text-white border-0 hover:opacity-90`}
-                    data-testid={`btn-subscribe-${plan.id}`}
+                    data-testid={`btn-subscribe-${planKey}`}
                   >
-                    {processingPlanId === plan.id ? (
+                    {processingPlanId === activePlanId ? (
                       <span className="flex items-center gap-2">
                         <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                         Обработка...
@@ -218,7 +246,7 @@ export default function Plans() {
                     ) : isWebVersion ? (
                       <>📱 Оплатить через Telegram</>
                     ) : (
-                      <>⭐ Подписаться за {plan.stars} Stars {plan.period}</>
+                      <>⭐ Подписаться за {activePlan.stars} Stars {activePlan.period}</>
                     )}
                   </Button>
                 )}
@@ -229,8 +257,8 @@ export default function Plans() {
 
         <div className="bg-zinc-100 dark:bg-zinc-800 rounded-2xl p-4 text-center">
           <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-            Оплата производится через Telegram Stars. Подписка не продлевается автоматически.
-            Базовый — <strong>250 Stars на 7 дней</strong>. Про — <strong>1300 Stars на 30 дней</strong>.
+            Оплата через Telegram Stars. Подписка не продлевается автоматически.
+            Базовый — <strong>250 Stars на 7 дней</strong>. Про — <strong>500 Stars на 7 дней</strong> или <strong>1300 Stars на 30 дней</strong>.
             Stars можно купить в приложении Telegram.
           </p>
         </div>

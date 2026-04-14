@@ -164,6 +164,24 @@ export const PLANS = {
     limit: -1,
     durationDays: 30,
   },
+  pro_weekly: {
+    id: "pro_weekly",
+    name: "Про",
+    stars: 500,
+    price: "500 ⭐",
+    period: "1 неделя",
+    color: "purple",
+    features: [
+      "Всё из Базового",
+      "ИИ-ассистент по карьере",
+      "Уведомления о новых вакансиях",
+      "Приоритетная поддержка",
+      "Сохранение вакансий",
+      "Аналитика откликов",
+    ],
+    limit: -1,
+    durationDays: 7,
+  },
 } as const;
 
 export const CATEGORIES = [
