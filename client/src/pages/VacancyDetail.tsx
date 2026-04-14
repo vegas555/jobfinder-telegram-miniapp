@@ -68,9 +68,11 @@ export default function VacancyDetail() {
   const [copyingContact, setCopyingContact] = useState<"email" | "telegram" | null>(null);
   const backParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
   const backPath = `/vacancies${backParams.toString() ? `?${backParams.toString()}` : ""}`;
-  const sourceMessageUrl = vacancy?.sourceChannel && vacancy?.sourceMessageId
-    ? `https://t.me/${vacancy.sourceChannel.replace("@", "")}/${vacancy.sourceMessageId}`
-    : null;
+  const sourceChannel = vacancy?.sourceChannel ? String(vacancy.sourceChannel) : "";
+  const sourceMessageId = vacancy?.sourceMessageId ? String(vacancy.sourceMessageId) : "";
+  const sourceMessageUrl = sourceChannel && sourceMessageId
+    ? `https://t.me/c/${sourceChannel.replace(/^-100/, "")}/${sourceMessageId}`
+    : "";
 
   if (isLoading) {
     return (
@@ -199,7 +201,7 @@ export default function VacancyDetail() {
                     type="button"
                     onClick={() => {
                       setCopyingContact("email");
-                      navigator.clipboard.writeText(vacancy.contactEmail).then(() => {
+                      navigator.clipboard.writeText(String(vacancy.contactEmail)).then(() => {
                         toast({ title: "Email скопирован!", duration: 2000 });
                       }).catch(() => {
                         toast({ title: "Ошибка копирования", duration: 2000 });
@@ -254,7 +256,26 @@ export default function VacancyDetail() {
                   <div className="flex gap-2">
                     <button
                       onClick={() => {
-                        if (!sourceMessageUrl || sourceMessageUrl.includes("/-100")) {
+                        const handle = String(vacancy.contactTelegram || "").replace("@", "");
+                        if (!handle) {
+                          toast({ title: "Контакт недоступен", duration: 2000 });
+                          return;
+                        }
+                        const tgUrl = `https://t.me/${handle}`;
+                        if (window.Telegram?.WebApp?.openTelegramLink) {
+                          window.Telegram.WebApp.openTelegramLink(tgUrl);
+                        } else {
+                          window.open(tgUrl, "_blank");
+                        }
+                      }}
+                      className="flex-1 px-4 py-2 text-sm font-medium text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors"
+                      data-testid="btn-write-contact"
+                    >
+                      Написать контакту
+                    </button>
+                    <button
+                      onClick={() => {
+                        if (!sourceMessageUrl) {
                           toast({ title: "Ссылка на сообщение недоступна", duration: 2000 });
                           return;
                         }
