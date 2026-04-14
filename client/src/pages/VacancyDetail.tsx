@@ -1,5 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useParams, useLocation } from "wouter";
+import { useState } from "react";
 import {
   MapPin, Clock, Briefcase, Star, Crown, ArrowLeft,
   Mail, Send, Wifi, Eye, Bookmark, BookmarkCheck, Share2
@@ -64,8 +65,12 @@ export default function VacancyDetail() {
       toast({ title: isSaved ? "Убрано из сохранённых" : "Сохранено!", duration: 2000 });
     },
   });
+  const [copyingContact, setCopyingContact] = useState<"email" | "telegram" | null>(null);
   const backParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
   const backPath = `/vacancies${backParams.toString() ? `?${backParams.toString()}` : ""}`;
+  const sourceMessageUrl = vacancy?.sourceChannel && vacancy?.sourceMessageId
+    ? `https://t.me/${vacancy.sourceChannel.replace("@", "")}/${vacancy.sourceMessageId}`
+    : null;
 
   if (isLoading) {
     return (
@@ -190,8 +195,17 @@ export default function VacancyDetail() {
             <div className="space-y-3">
               {vacancy.contactEmail && (
                 <div className="space-y-2">
-                  <div
-                    className="flex items-center gap-3 p-3 bg-blue-50 dark:bg-blue-950/30 rounded-xl"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCopyingContact("email");
+                      navigator.clipboard.writeText(vacancy.contactEmail).then(() => {
+                        toast({ title: "Email скопирован!", duration: 2000 });
+                      }).catch(() => {
+                        toast({ title: "Ошибка копирования", duration: 2000 });
+                      }).finally(() => setCopyingContact(null));
+                    }}
+                    className="w-full flex items-center gap-3 p-3 bg-blue-50 dark:bg-blue-950/30 rounded-xl text-left"
                     data-testid="link-email"
                   >
                     <div className="w-9 h-9 rounded-full bg-blue-600 flex items-center justify-center flex-shrink-0">
@@ -201,21 +215,8 @@ export default function VacancyDetail() {
                       <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Email</p>
                       <p className="text-sm font-semibold text-blue-700 dark:text-blue-300">{vacancy.contactEmail}</p>
                     </div>
-                  </div>
+                  </button>
                   <div className="flex gap-2">
-                    <button
-                      onClick={() => {
-                        navigator.clipboard.writeText(vacancy.contactEmail).then(() => {
-                          toast({ title: "Email скопирован!", duration: 2000 });
-                        }).catch(() => {
-                          toast({ title: "Ошибка копирования", duration: 2000 });
-                        });
-                      }}
-                      className="flex-1 px-4 py-2 text-sm font-medium text-blue-700 dark:text-blue-300 bg-white dark:bg-blue-950/50 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors"
-                      data-testid="btn-copy-email"
-                    >
-                      Скопировать
-                    </button>
                     <a
                       href={`mailto:${vacancy.contactEmail}`}
                       className="flex-1 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors text-center"
@@ -228,8 +229,18 @@ export default function VacancyDetail() {
               )}
               {vacancy.contactTelegram && (
                 <div className="space-y-2">
-                  <div
-                    className="flex items-center gap-3 p-3 bg-sky-50 dark:bg-sky-950/30 rounded-xl"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCopyingContact("telegram");
+                      const handle = (vacancy.contactTelegram || "").replace("@", "");
+                      navigator.clipboard.writeText(handle).then(() => {
+                        toast({ title: "Telegram скопирован!", duration: 2000 });
+                      }).catch(() => {
+                        toast({ title: "Ошибка копирования", duration: 2000 });
+                      }).finally(() => setCopyingContact(null));
+                    }}
+                    className="w-full flex items-center gap-3 p-3 bg-sky-50 dark:bg-sky-950/30 rounded-xl text-left"
                     data-testid="link-telegram"
                   >
                     <div className="w-9 h-9 rounded-full bg-sky-500 flex items-center justify-center flex-shrink-0">
@@ -239,36 +250,18 @@ export default function VacancyDetail() {
                       <p className="text-[11px] text-zinc-500 dark:text-zinc-400">Telegram</p>
                       <p className="text-sm font-semibold text-sky-700 dark:text-sky-300">@{vacancy.contactTelegram.replace("@", "")}</p>
                     </div>
-                  </div>
+                  </button>
                   <div className="flex gap-2">
                     <button
                       onClick={() => {
-                        const handle = (vacancy.contactTelegram || "").replace("@", "");
-                        navigator.clipboard.writeText(handle).then(() => {
-                          toast({ title: "Скопировано!", duration: 2000 });
-                        }).catch(() => {
-                          toast({ title: "Ошибка копирования", duration: 2000 });
-                        });
-                      }}
-                      className="flex-1 px-4 py-2 text-sm font-medium text-sky-700 dark:text-sky-300 bg-white dark:bg-sky-950/50 rounded-lg hover:bg-sky-100 dark:hover:bg-sky-900/50 transition-colors"
-                      data-testid="btn-copy-telegram"
-                    >
-                      Скопировать
-                    </button>
-                    <button
-                      onClick={() => {
-                        const handle = (vacancy.contactTelegram || "").replace("@", "");
-                        const tgUrl = `https://t.me/${handle}`;
-                        if (window.Telegram?.WebApp) {
-                          window.Telegram.WebApp.openLink(tgUrl);
-                        } else {
-                          window.open(tgUrl, '_blank');
-                        }
+                      const tgUrl = sourceMessageUrl || `https://t.me/${(vacancy.contactTelegram || "").replace("@", "")}`;
+                        if (window.Telegram?.WebApp) window.Telegram.WebApp.openLink(tgUrl);
+                        else window.open(tgUrl, "_blank");
                       }}
                       className="flex-1 px-4 py-2 text-sm font-medium text-white bg-sky-500 hover:bg-sky-600 rounded-lg transition-colors"
-                      data-testid="btn-open-telegram"
+                      data-testid="btn-open-message"
                     >
-                      Написать
+                      Перейти к сообщению
                     </button>
                   </div>
                 </div>
