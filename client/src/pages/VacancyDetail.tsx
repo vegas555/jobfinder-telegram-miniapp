@@ -255,8 +255,13 @@ export default function VacancyDetail() {
                     <button
                       onClick={() => {
                       const tgUrl = sourceMessageUrl || `https://t.me/${(vacancy.contactTelegram || "").replace("@", "")}`;
-                        if (window.Telegram?.WebApp) window.Telegram.WebApp.openLink(tgUrl);
-                        else window.open(tgUrl, "_blank");
+                        if (window.Telegram?.WebApp?.openTelegramLink) {
+                          window.Telegram.WebApp.openTelegramLink(tgUrl);
+                        } else if (window.Telegram?.WebApp?.openLink) {
+                          window.Telegram.WebApp.openLink(tgUrl);
+                        } else {
+                          window.open(tgUrl, "_blank");
+                        }
                       }}
                       className="flex-1 px-4 py-2 text-sm font-medium text-white bg-sky-500 hover:bg-sky-600 rounded-lg transition-colors"
                       data-testid="btn-open-message"
