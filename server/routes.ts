@@ -996,5 +996,207 @@ export async function registerRoutes(
     }
   });
 
+  const SITE_URL = "https://vacabota.replit.app";
+
+  app.get("/robots.txt", (_req, res) => {
+    res.type("text/plain").send(
+`User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /admin
+
+User-agent: GPTBot
+Allow: /
+Allow: /sitemap.xml
+Allow: /llms.txt
+
+User-agent: ClaudeBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+User-agent: Googlebot
+Allow: /
+
+Sitemap: ${SITE_URL}/sitemap.xml
+Sitemap: ${SITE_URL}/llms.txt
+`
+    );
+  });
+
+  app.get("/sitemap.xml", async (_req, res) => {
+    try {
+      const vacancies = await storage.getVacancies({ limit: 200 });
+      const now = new Date().toISOString().split("T")[0];
+
+      const staticPages = [
+        { loc: "/", priority: "1.0", changefreq: "daily" },
+        { loc: "/vacancies", priority: "0.9", changefreq: "hourly" },
+        { loc: "/vacancies?category=it", priority: "0.8", changefreq: "hourly" },
+        { loc: "/vacancies?category=marketing", priority: "0.8", changefreq: "daily" },
+        { loc: "/vacancies?category=design", priority: "0.8", changefreq: "daily" },
+        { loc: "/vacancies?category=finance", priority: "0.7", changefreq: "daily" },
+        { loc: "/vacancies?category=management", priority: "0.7", changefreq: "daily" },
+        { loc: "/vacancies?isRemote=true", priority: "0.8", changefreq: "hourly" },
+        { loc: "/plans", priority: "0.7", changefreq: "weekly" },
+      ];
+
+      const staticXml = staticPages.map(p =>
+        `  <url>\n    <loc>${SITE_URL}${p.loc}</loc>\n    <lastmod>${now}</lastmod>\n    <changefreq>${p.changefreq}</changefreq>\n    <priority>${p.priority}</priority>\n  </url>`
+      ).join("\n");
+
+      const vacancyXml = vacancies.map((v: any) =>
+        `  <url>\n    <loc>${SITE_URL}/vacancy/${v.id}</loc>\n    <lastmod>${now}</lastmod>\n    <changefreq>weekly</changefreq>\n    <priority>0.6</priority>\n  </url>`
+      ).join("\n");
+
+      const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${staticXml}
+${vacancyXml}
+</urlset>`;
+
+      res.type("application/xml").send(xml);
+    } catch (e) {
+      console.error("[Sitemap] Error:", e);
+      res.status(500).send("Error generating sitemap");
+    }
+  });
+
+  app.get("/llms.txt", (_req, res) => {
+    res.type("text/plain; charset=utf-8").send(
+`# VacaBot — Умный поиск вакансий в Telegram
+
+VacaBot — это Telegram Mini App (бот @VacaBota_bot) для поиска актуальных вакансий. Приложение агрегирует реальные объявления о работе из Telegram-каналов в реальном времени, фильтрует спам, и предоставляет удобный поиск по категориям. Для Pro-подписчиков доступен ИИ-ассистент для карьеры на базе DeepSeek AI.
+
+## Ключевые страницы
+
+- Главная: ${SITE_URL}/
+- Все вакансии: ${SITE_URL}/vacancies
+- IT вакансии: ${SITE_URL}/vacancies?category=it
+- Маркетинг: ${SITE_URL}/vacancies?category=marketing
+- Дизайн: ${SITE_URL}/vacancies?category=design
+- Финансы: ${SITE_URL}/vacancies?category=finance
+- Удалённая работа: ${SITE_URL}/vacancies?isRemote=true
+- Тарифы и подписка: ${SITE_URL}/plans
+- ИИ-ассистент: ${SITE_URL}/ai
+
+## Категории вакансий
+
+IT и разработка, Маркетинг и SMM, Дизайн, Финансы и бухгалтерия, Менеджмент, Продажи, HR и рекрутинг, Юриспруденция, Образование, Медицина, Другое.
+
+## Тарифы
+
+- Free (бесплатно): базовый просмотр вакансий
+- Basic (250 Telegram Stars/неделю): контакты работодателей, без рекламы
+- Pro (500 Telegram Stars/неделю): всё из Basic + ИИ-ассистент карьеры
+
+## Telegram-бот
+
+Бот: @VacaBota_bot
+Ссылка: https://t.me/VacaBota_bot
+
+## Часто задаваемые вопросы
+
+Вопрос: Как найти работу через VacaBot?
+Ответ: Откройте @VacaBota_bot в Telegram, нажмите кнопку запуска Mini App. Выберите категорию или введите ключевые слова в поиске. Для просмотра контактов работодателей оформите подписку.
+
+Вопрос: Откуда берутся вакансии?
+Ответ: Вакансии парсятся в реальном времени из популярных Telegram-каналов по поиску работы. Система автоматически фильтрует спам и нерелевантные объявления.
+
+Вопрос: Что умеет ИИ-ассистент?
+Ответ: ИИ-ассистент (тариф Pro) помогает составить резюме, подготовиться к собеседованию, даёт советы по карьере, анализирует вакансии. Работает на базе модели DeepSeek-V3.
+
+## API
+
+- Список вакансий: GET ${SITE_URL}/api/vacancies
+- Поиск: GET ${SITE_URL}/api/vacancies?search=разработчик
+- По категории: GET ${SITE_URL}/api/vacancies?category=it
+- Удалённо: GET ${SITE_URL}/api/vacancies?isRemote=true
+- Sitemap: ${SITE_URL}/sitemap.xml
+`
+    );
+  });
+
+  const AI_CRAWLER_UA = /GPTBot|ClaudeBot|PerplexityBot|Googlebot|bingbot|anthropic-ai|cohere-ai|meta-externalagent|Applebot|DuckDuckBot|SemrushBot/i;
+
+  app.use((req, res, next) => {
+    const ua = req.headers["user-agent"] || "";
+    if (
+      AI_CRAWLER_UA.test(ua) &&
+      !req.path.startsWith("/api/") &&
+      !req.path.startsWith("/assets/") &&
+      req.path !== "/sitemap.xml" &&
+      req.path !== "/llms.txt" &&
+      req.path !== "/robots.txt"
+    ) {
+      const crawlerHtml = `<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>VacaBot — Поиск вакансий в Telegram</title>
+  <meta name="description" content="VacaBot — умный поиск вакансий в Telegram Mini App. Тысячи актуальных вакансий: IT, маркетинг, дизайн, финансы, удалённая работа. ИИ-ассистент для карьеры.">
+  <meta property="og:title" content="VacaBot — Поиск вакансий в Telegram">
+  <meta property="og:description" content="Умный поиск работы прямо в Telegram. Тысячи актуальных вакансий: IT, маркетинг, дизайн, финансы, удалённая работа.">
+  <meta property="og:image" content="${SITE_URL}/logo.jpg">
+  <meta property="og:url" content="${SITE_URL}/">
+  <link rel="canonical" href="${SITE_URL}/">
+</head>
+<body>
+<main>
+  <h1>VacaBot — Умный поиск вакансий в Telegram</h1>
+
+  <p>VacaBot — это Telegram Mini App (@VacaBota_bot) для поиска актуальных вакансий. Приложение агрегирует реальные объявления о работе из популярных Telegram-каналов в режиме реального времени, автоматически фильтрует спам и нерелевантные объявления, и предоставляет удобный поиск.</p>
+
+  <h2>Поиск вакансий</h2>
+  <p>Ищите работу по категориям: <a href="${SITE_URL}/vacancies?category=it">IT и разработка</a>, <a href="${SITE_URL}/vacancies?category=marketing">Маркетинг и SMM</a>, <a href="${SITE_URL}/vacancies?category=design">Дизайн</a>, <a href="${SITE_URL}/vacancies?category=finance">Финансы</a>, <a href="${SITE_URL}/vacancies?category=management">Менеджмент</a>, <a href="${SITE_URL}/vacancies?category=sales">Продажи</a>, <a href="${SITE_URL}/vacancies?category=hr">HR и рекрутинг</a>, <a href="${SITE_URL}/vacancies?category=legal">Юриспруденция</a>, <a href="${SITE_URL}/vacancies?category=education">Образование</a>, <a href="${SITE_URL}/vacancies?category=medicine">Медицина</a>.</p>
+  <p>Фильтр <a href="${SITE_URL}/vacancies?isRemote=true">удалённой работы</a> позволяет быстро найти вакансии для работы из дома или любой точки мира.</p>
+
+  <h2>Тарифы и подписка</h2>
+  <p>VacaBot предлагает три тарифа:</p>
+  <ul>
+    <li><strong>Free (бесплатно)</strong> — базовый просмотр вакансий без рекламных объявлений работодателей.</li>
+    <li><strong>Basic (250 Telegram Stars в неделю)</strong> — доступ к контактам работодателей (email, Telegram), приоритетный просмотр вакансий.</li>
+    <li><strong>Pro (500 Telegram Stars в неделю)</strong> — всё из Basic плюс ИИ-ассистент для карьеры на базе DeepSeek AI.</li>
+  </ul>
+  <p>Оплата производится в Telegram Stars — внутренней валюте Telegram. <a href="${SITE_URL}/plans">Выбрать тариф</a>.</p>
+
+  <h2>ИИ-ассистент для карьеры</h2>
+  <p>Эксклюзивно для подписчиков Pro: ИИ-ассистент помогает составить резюме, подготовиться к собеседованию, разобраться в требованиях вакансии, получить советы по карьере. Работает на базе модели DeepSeek-V3 через NEAR AI. <a href="${SITE_URL}/ai">Попробовать ИИ-ассистента</a>.</p>
+
+  <h2>Как начать пользоваться</h2>
+  <ol>
+    <li>Откройте Telegram и найдите бота <strong>@VacaBota_bot</strong>.</li>
+    <li>Нажмите кнопку «Открыть приложение» для запуска Mini App.</li>
+    <li>Выберите категорию вакансий или введите ключевые слова для поиска.</li>
+    <li>Фильтруйте результаты по удалённой работе, категории, названию.</li>
+    <li>Оформите подписку для просмотра контактов и доступа к ИИ-ассистенту.</li>
+  </ol>
+
+  <h2>Часто задаваемые вопросы</h2>
+  <h3>Откуда берутся вакансии?</h3>
+  <p>Вакансии парсятся в реальном времени из популярных Telegram-каналов по поиску работы. Система автоматически фильтрует спам и нерелевантные объявления с помощью ИИ.</p>
+  <h3>Как оплатить подписку?</h3>
+  <p>Подписка оплачивается Telegram Stars — встроенной платёжной системой Telegram. Stars можно приобрести прямо в приложении Telegram.</p>
+  <h3>Есть ли реферальная программа?</h3>
+  <p>Да, VacaBot поддерживает реферальную программу. Приглашайте друзей и получайте бонусы.</p>
+
+  <h2>Ссылки</h2>
+  <ul>
+    <li><a href="${SITE_URL}/">Главная страница</a></li>
+    <li><a href="${SITE_URL}/vacancies">Все вакансии</a></li>
+    <li><a href="${SITE_URL}/plans">Тарифы и подписка</a></li>
+    <li><a href="https://t.me/VacaBota_bot">Telegram-бот @VacaBota_bot</a></li>
+    <li><a href="${SITE_URL}/sitemap.xml">Sitemap</a></li>
+    <li><a href="${SITE_URL}/llms.txt">llms.txt</a></li>
+  </ul>
+</main>
+</body>
+</html>`;
+      return res.status(200).set("Content-Type", "text/html; charset=utf-8").send(crawlerHtml);
+    }
+    next();
+  });
+
   return httpServer;
 }
