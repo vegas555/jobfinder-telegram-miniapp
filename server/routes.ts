@@ -90,33 +90,40 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/auth/telegram", async (req, res) => {
-    try {
-      const { telegramId, username, firstName, lastName, photoUrl } = req.body;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+  // Server-side admin allowlist: ONLY immutable Telegram IDs. Username is mutable
+  // and client-controlled, so it must NEVER influence privilege.
+  const ADMIN_TELEGRAM_IDS = new Set(["7085470065"]);
 
-      // @alexastin: Telegram ID 7085470065, username "alexastin"
-      const isAdminUser = username === "alexastin" || telegramId === "7085470065" || telegramId === 7085470065;
+  app.post("/api/auth/telegram", requireTelegramAuth, async (req: AuthedRequest, res) => {
+    try {
+      // Identity comes from validated initData (or dev fallback). Never trust body.
+      const verifiedTgId = req.tgUser!.id;
+      const verifiedUsername = req.tgUser!.username ?? null;
+      const verifiedFirstName = req.tgUser!.firstName ?? null;
+      const verifiedLastName = req.tgUser!.lastName ?? null;
+      const verifiedPhotoUrl = req.tgUser!.photoUrl ?? null;
+
+      const isAdminUser = ADMIN_TELEGRAM_IDS.has(verifiedTgId);
       const adminProExpiry = new Date("2099-12-31");
 
-      let user = await storage.getUserByTelegramId(String(telegramId));
+      let user = await storage.getUserByTelegramId(verifiedTgId);
       if (!user) {
         user = await storage.createUser({
-          telegramId: String(telegramId),
-          username: username || null,
-          firstName: firstName || null,
-          lastName: lastName || null,
-          photoUrl: photoUrl || null,
+          telegramId: verifiedTgId,
+          username: verifiedUsername,
+          firstName: verifiedFirstName,
+          lastName: verifiedLastName,
+          photoUrl: verifiedPhotoUrl,
           planId: isAdminUser ? "pro" : "free",
           planExpiresAt: isAdminUser ? adminProExpiry : null,
           isAdmin: isAdminUser,
         });
       } else {
-        user = await storage.updateUser(String(telegramId), {
-          username: username || user.username,
-          firstName: firstName || user.firstName,
-          lastName: lastName || user.lastName,
-          photoUrl: photoUrl || user.photoUrl,
+        user = await storage.updateUser(verifiedTgId, {
+          username: verifiedUsername || user.username,
+          firstName: verifiedFirstName || user.firstName,
+          lastName: verifiedLastName || user.lastName,
+          photoUrl: verifiedPhotoUrl || user.photoUrl,
           ...(isAdminUser && { planId: "pro", planExpiresAt: adminProExpiry, isAdmin: true }),
         });
       }

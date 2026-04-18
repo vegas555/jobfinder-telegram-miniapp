@@ -34,6 +34,7 @@ export function validateInitData(
 
   const hash = params.get("hash");
   if (!hash) return { ok: false, reason: "missing hash" };
+  if (!/^[a-f0-9]{64}$/i.test(hash)) return { ok: false, reason: "malformed hash" };
   params.delete("hash");
 
   // Build data-check-string per Telegram WebApp spec.
@@ -55,9 +56,12 @@ export function validateInitData(
     .update(dataCheckString)
     .digest("hex");
 
+  const computedBuf = Buffer.from(computedHash, "hex");
+  const providedBuf = Buffer.from(hash, "hex");
   if (
-    computedHash.length !== hash.length ||
-    !crypto.timingSafeEqual(Buffer.from(computedHash, "hex"), Buffer.from(hash, "hex"))
+    computedBuf.length !== providedBuf.length ||
+    computedBuf.length === 0 ||
+    !crypto.timingSafeEqual(computedBuf, providedBuf)
   ) {
     return { ok: false, reason: "hash mismatch" };
   }
