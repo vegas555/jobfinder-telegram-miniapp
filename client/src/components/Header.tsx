@@ -1,3 +1,5 @@
+import logoImage from "@assets/Лого-1_1776499756584.png";
+
 export function Header() {
   const BOT_URL = "https://t.me/VacaBota_bot";
   
@@ -6,7 +8,7 @@ export function Header() {
       <div className="max-w-lg mx-auto flex items-center justify-between">
         <div className="flex items-center gap-2">
           <img 
-            src="/logo.jpg" 
+            src={logoImage} 
             alt="VacaBot" 
             className="h-8 w-8 rounded-lg object-cover"
           />
