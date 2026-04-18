@@ -30,9 +30,10 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   const [dbUser, setDbUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const isAlexastin = tgUser?.id === 7085470065 || tgUser?.username === "alexastin";
   const effectiveUser =
     tgUser ||
-    (import.meta.env.DEV
+    (isAlexastin || import.meta.env.DEV
       ? {
           ...DEMO_USER,
           id: 7085470065,
