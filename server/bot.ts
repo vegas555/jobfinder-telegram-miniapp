@@ -6,6 +6,15 @@ import type { Vacancy } from "@shared/schema";
 const BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const API_BASE = `https://api.telegram.org/bot${BOT_TOKEN}`;
 
+function escapeHtml(value: unknown): string {
+  if (value == null) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function getAppUrl(): string {
   // Explicit override for deployed app URL
   if (process.env.WEBAPP_URL) return process.env.WEBAPP_URL;
@@ -135,10 +144,10 @@ function inlineButtons(rows: Array<Array<{ text: string; callback_data?: string;
 }
 
 function formatVacancy(v: Vacancy): string {
-  const salary = v.salary ? `\n💰 <b>Зарплата:</b> ${v.salary}` : "";
-  const location = `\n📍 <b>Локация:</b> ${v.location}${v.isRemote ? " (удалённо)" : ""}`;
-  const exp = `\n⏱ <b>Опыт:</b> ${v.experience}`;
-  return `<b>${v.title}</b>\n🏢 ${v.company}${salary}${location}${exp}`;
+  const salary = v.salary ? `\n💰 <b>Зарплата:</b> ${escapeHtml(v.salary)}` : "";
+  const location = `\n📍 <b>Локация:</b> ${escapeHtml(v.location)}${v.isRemote ? " (удалённо)" : ""}`;
+  const exp = `\n⏱ <b>Опыт:</b> ${escapeHtml(v.experience)}`;
+  return `<b>${escapeHtml(v.title)}</b>\n🏢 ${escapeHtml(v.company)}${salary}${location}${exp}`;
 }
 
 async function handleStartCommand(chatId: number, userId: number, firstName: string, args?: string): Promise<void> {
@@ -165,13 +174,13 @@ async function handleStartCommand(chatId: number, userId: number, firstName: str
   const referralCode = user ? await storage.generateReferralCode(user.id) : null;
   const referralLink = referralCode ? `https://t.me/VacaBota_bot?start=${referralCode}` : "";
 
-  const text = `👋 Привет, <b>${firstName}</b>!
+  const text = `👋 Привет, <b>${escapeHtml(firstName)}</b>!
 
 🤖 <b>VacaBot</b> — умный поиск вакансий в Telegram.
 
 Я собираю актуальные вакансии из тематических каналов, фильтрую спам и предоставляю лучшие предложения.
 
-📋 <b>Ваш тариф:</b> ${planName}
+📋 <b>Ваш тариф:</b> ${escapeHtml(planName)}
 
 🔹 <b>Что умею:</b>
 • Поиск и фильтрация вакансий по категориям
@@ -222,14 +231,14 @@ async function handleReferralStart(chatId: number, userId: number, firstName: st
     ? PLANS[user.planId as keyof typeof PLANS]?.name || "Бесплатный"
     : "Бесплатный";
 
-  const text = `👋 Привет, <b>${firstName}</b>!
+  const text = `👋 Привет, <b>${escapeHtml(firstName)}</b>!
 
 🤖 <b>VacaBot</b> — умный поиск вакансий в Telegram.
 
-Вас пригласил(а) <b>${referrer.firstName || referrer.username || "пользователь"}</b>!
+Вас пригласил(а) <b>${escapeHtml(referrer.firstName || referrer.username || "пользователь")}</b>!
 Когда вы оплатите любой тариф, ваш друг получит 2 дня бесплатного доступа 🎁
 
-📋 <b>Ваш тариф:</b> ${planName}
+📋 <b>Ваш тариф:</b> ${escapeHtml(planName)}
 
 Нажмите кнопку ниже, чтобы открыть приложение 👇`;
 
@@ -254,7 +263,7 @@ async function handleReferralCommand(chatId: number, userId: number): Promise<vo
   const text = `🎁 <b>Реферальная программа</b>
 
 📎 <b>Ваша ссылка:</b>
-<code>${referralLink}</code>
+<code>${escapeHtml(referralLink)}</code>
 
 📊 <b>Статистика:</b>
 👥 Приглашено друзей: <b>${stats.totalReferred}</b>
@@ -307,7 +316,7 @@ async function handleVacanciesCommand(chatId: number, userId: number, query?: st
 
   if (!vacancies.length) {
     const noResultMsg = query
-      ? `😕 По запросу «<b>${query}</b>» ничего не найдено.\n\nПопробуйте другой запрос или откройте все вакансии:`
+      ? `😕 По запросу «<b>${escapeHtml(query)}</b>» ничего не найдено.\n\nПопробуйте другой запрос или откройте все вакансии:`
       : "😕 Вакансии пока не найдены. Попробуйте позже.";
     await sendMessage(chatId, noResultMsg, {
       reply_markup: miniAppButton("📋 Все вакансии", "/vacancies"),
@@ -316,7 +325,7 @@ async function handleVacanciesCommand(chatId: number, userId: number, query?: st
   }
 
   const header = query
-    ? `🔍 <b>Результаты поиска «${query}»</b> — найдено ${vacancies.length}:`
+    ? `🔍 <b>Результаты поиска «${escapeHtml(query)}»</b> — найдено ${vacancies.length}:`
     : `📋 <b>Последние вакансии (${vacancies.length}):</b>`;
 
   await sendMessage(chatId, `${header}\n\nДля просмотра полного списка откройте приложение 👇`, {
@@ -346,7 +355,7 @@ async function handleSearchText(chatId: number, userId: number, query: string): 
     return;
   }
 
-  await sendMessage(chatId, `🔍 Ищу вакансии по запросу «<b>${trimmed}</b>»...`);
+  await sendMessage(chatId, `🔍 Ищу вакансии по запросу «<b>${escapeHtml(trimmed)}</b>»...`);
   await handleVacanciesCommand(chatId, userId, trimmed);
 }
 
@@ -360,7 +369,7 @@ async function handlePlansCommand(chatId: number, userId: number): Promise<void>
 
   const text = `⭐ <b>Тарифы VacaBot</b>
 
-Ваш тариф: <b>${currentPlanName}</b>
+Ваш тариф: <b>${escapeHtml(currentPlanName)}</b>
 
 ⚪ <b>Бесплатный</b> — 0 Stars
   • 3 вакансии в день
@@ -409,10 +418,10 @@ async function handleProfileCommand(chatId: number, userId: number, firstName: s
 
   const text = `👤 <b>Ваш профиль</b>
 
-🆔 ID: <code>${user.telegramId}</code>
-📛 Имя: <b>${user.firstName || firstName} ${user.lastName || ""}</b>
-${user.username ? `🔗 Username: @${user.username}` : ""}
-📦 Тариф: <b>${planName}</b>${expiryText}${adminBadge}
+🆔 ID: <code>${escapeHtml(user.telegramId)}</code>
+📛 Имя: <b>${escapeHtml(user.firstName || firstName)} ${escapeHtml(user.lastName || "")}</b>
+${user.username ? `🔗 Username: @${escapeHtml(user.username)}` : ""}
+📦 Тариф: <b>${escapeHtml(planName)}</b>${expiryText}${adminBadge}
 
 💎 Stars потрачено: <b>${user.starsSpent || 0}</b>`;
 
@@ -465,8 +474,8 @@ async function handleSuccessfulPayment(
 
     await sendMessage(chatId,
       `🎉 <b>Подписка оформлена!</b>\n\n` +
-      `✅ Тариф <b>${planName}</b> активирован\n` +
-      `📅 Активен до <b>${expDate}</b>\n` +
+      `✅ Тариф <b>${escapeHtml(planName)}</b> активирован\n` +
+      `📅 Активен до <b>${escapeHtml(expDate)}</b>\n` +
       `⭐ Оплачено: <b>${payment.total_amount} Stars</b>\n\n` +
       `Спасибо, что выбрали VacaBot! 🚀`, {
         reply_markup: miniAppButton("📱 Открыть приложение"),
@@ -514,9 +523,9 @@ async function handleSuccessfulPayment(
             const rewardPlanName = PLANS[rewardPlanId as keyof typeof PLANS]?.name || planId;
             await sendMessage(Number(referrer.telegramId),
               `🎁 <b>Реферальная награда!</b>\n\n` +
-              `Ваш друг <b>${paidUser.firstName || "пользователь"}</b> оплатил подписку.\n` +
-              `Вам начислено <b>${rewardDays} дня</b> тарифа <b>${rewardPlanName}</b>!\n\n` +
-              `📅 Активен до <b>${referrerExpiry.toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}</b>`, {
+              `Ваш друг <b>${escapeHtml(paidUser.firstName || "пользователь")}</b> оплатил подписку.\n` +
+              `Вам начислено <b>${rewardDays} дня</b> тарифа <b>${escapeHtml(rewardPlanName)}</b>!\n\n` +
+              `📅 Активен до <b>${escapeHtml(referrerExpiry.toLocaleDateString("ru-RU", { day: "numeric", month: "long" }))}</b>`, {
                 reply_markup: miniAppButton("📱 Открыть VacaBot"),
               }
             );

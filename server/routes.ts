@@ -7,6 +7,7 @@ import { checkSpam, isVacancyPost } from "./spam-filter";
 import { handleBotUpdate, createInvoiceLink, getBotStarBalance } from "./bot";
 import { isMaintenanceEnabled, toggleMaintenance, MAINTENANCE_MESSAGE } from "./maintenance";
 import { seedPopularChannels } from "./seed-channels";
+import { requireAdmin, requireTelegramAuth, type AuthedRequest } from "./lib/telegram-auth";
 
 export async function registerRoutes(
   httpServer: Server,
@@ -46,18 +47,27 @@ export async function registerRoutes(
       if (!vacancy) return res.status(404).json({ error: "Not found" });
       await storage.incrementVacancyViews(id);
 
-      const telegramId = req.query.telegramId as string | undefined;
-      const ADMIN_TELEGRAM_IDS = ["7085470065", "alexastin_admin"];
+      // Identity comes from validated initData header (or telegramId fallback in dev).
+      const { validateInitData } = await import("./lib/telegram-auth");
+      const initDataHeader = req.headers["x-telegram-init-data"];
+      const initData = typeof initDataHeader === "string" ? initDataHeader : "";
+      let telegramId: string | null = null;
+      if (initData) {
+        const v = validateInitData(initData, process.env.TELEGRAM_BOT_TOKEN || "");
+        if (v.ok) telegramId = v.user.id;
+      }
+      if (!telegramId && process.env.NODE_ENV !== "production") {
+        const fallback = (req.query.telegramId as string | undefined) || null;
+        if (fallback) telegramId = String(fallback);
+      }
       let hasAccess = false;
       if (telegramId) {
-        if (ADMIN_TELEGRAM_IDS.includes(telegramId)) {
+        const user = await storage.getUserByTelegramId(telegramId);
+        if (user?.isAdmin) {
           hasAccess = true;
-        } else {
-          const user = await storage.getUserByTelegramId(telegramId);
-          if (user && (user.planId === "basic" || user.planId === "pro")) {
-            if (user.planExpiresAt && new Date(user.planExpiresAt) > new Date()) {
-              hasAccess = true;
-            }
+        } else if (user && (user.planId === "basic" || user.planId === "pro")) {
+          if (user.planExpiresAt && new Date(user.planExpiresAt) > new Date()) {
+            hasAccess = true;
           }
         }
       }
@@ -199,12 +209,8 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/admin/subscribers", async (req, res) => {
+  app.get("/api/admin/subscribers", requireAdmin, async (_req, res) => {
     try {
-      const { telegramId } = req.query;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-      const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
       const users = await storage.getUsers();
       const subscriptions = await storage.getAllSubscriptions();
       const activeMap = new Map<number, boolean>();
@@ -226,12 +232,8 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/admin/subscribers/:telegramId/subscriptions", async (req, res) => {
+  app.get("/api/admin/subscribers/:telegramId/subscriptions", requireAdmin, async (req, res) => {
     try {
-      const { telegramId } = req.query;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-      const admin = await storage.getUserByTelegramId(String(telegramId));
-      if (!admin?.isAdmin) return res.status(403).json({ error: "Admin required" });
       const target = await storage.getUserByTelegramId(decodeURIComponent(req.params.telegramId));
       if (!target) return res.status(404).json({ error: "User not found" });
       const subscriptions = await storage.getUserSubscriptions(target.id);
@@ -241,12 +243,9 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/admin/subscribers", async (req, res) => {
+  app.post("/api/admin/subscribers", requireAdmin, async (req, res) => {
     try {
-      const { telegramId, subscriberTelegramId, username, firstName, lastName, planId, expiresAt, starsSpent } = req.body;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-      const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
+      const { subscriberTelegramId, username, firstName, lastName, planId, expiresAt, starsSpent } = req.body;
       if (!subscriberTelegramId || !planId || !expiresAt) return res.status(400).json({ error: "subscriberTelegramId, planId and expiresAt required" });
       const existing = await storage.getUserByTelegramId(String(subscriberTelegramId));
       const target = existing ?? await storage.createUser({
@@ -270,12 +269,8 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/admin/subscribers/:telegramId", async (req, res) => {
+  app.patch("/api/admin/subscribers/:telegramId", requireAdmin, async (req, res) => {
     try {
-      const { telegramId } = req.body;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-      const admin = await storage.getUserByTelegramId(String(telegramId));
-      if (!admin?.isAdmin) return res.status(403).json({ error: "Admin required" });
       const targetTelegramId = decodeURIComponent(req.params.telegramId);
       const { planId, expiresAt, username, firstName, lastName } = req.body;
       const target = await storage.getUserByTelegramId(targetTelegramId);
@@ -293,12 +288,8 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/admin/subscribers/:telegramId", async (req, res) => {
+  app.delete("/api/admin/subscribers/:telegramId", requireAdmin, async (req, res) => {
     try {
-      const { telegramId } = req.body;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-      const admin = await storage.getUserByTelegramId(String(telegramId));
-      if (!admin?.isAdmin) return res.status(403).json({ error: "Admin required" });
       await storage.deleteUser(decodeURIComponent(req.params.telegramId));
       res.json({ ok: true });
     } catch (e) {
@@ -306,12 +297,8 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/admin/subscribers/export", async (req, res) => {
+  app.get("/api/admin/subscribers/export", requireAdmin, async (_req, res) => {
     try {
-      const { telegramId } = req.query;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-      const admin = await storage.getUserByTelegramId(String(telegramId));
-      if (!admin?.isAdmin) return res.status(403).json({ error: "Admin required" });
       const users = await storage.getUsers();
       const subs = await storage.getAllSubscriptions();
       const latest = new Map<number, (typeof subs)[number]>();
@@ -645,12 +632,8 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/pyrogram/seed-channels", async (req, res) => {
+  app.post("/api/pyrogram/seed-channels", requireAdmin, async (_req, res) => {
     try {
-      const { telegramId } = req.body;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-      const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
       seedPopularChannels().catch(e => console.error("[SeedChannels]", e));
       res.json({ ok: true, message: "Seeding started in background" });
     } catch (e) {
@@ -672,12 +655,8 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/pyrogram/join-channels", async (req, res) => {
+  app.post("/api/pyrogram/join-channels", requireAdmin, async (_req, res) => {
     try {
-      const { telegramId } = req.body;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-      const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
       const channels = await storage.getAllChannels();
       const active = channels.filter(c => c.isActive);
       res.json({
@@ -691,27 +670,17 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/pyrogram/status", async (req, res) => {
+  app.get("/api/pyrogram/status", requireAdmin, async (_req, res) => {
     try {
-      const { telegramId } = req.query;
-      if (telegramId) {
-        const user = await storage.getUserByTelegramId(String(telegramId));
-        if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
-      }
       res.json({ running: true, channels: await storage.getAllChannelsWithVacancyCounts() });
     } catch (e) {
       res.status(500).json({ error: "Failed to get status" });
     }
   });
 
-  app.post("/api/pyrogram/channels", async (req, res) => {
+  app.post("/api/pyrogram/channels", requireAdmin, async (req, res) => {
     try {
-      const { telegramId, channelId, channelName, channelUsername, category } = req.body;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-
-      const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Admin required" });
-
+      const { channelId, channelName, channelUsername, category } = req.body;
       if (!channelId || !channelName) return res.status(400).json({ error: "channelId and channelName required" });
 
       const existing = await storage.getChannelById(String(channelId));
@@ -734,14 +703,8 @@ export async function registerRoutes(
     }
   });
 
-  app.delete("/api/pyrogram/channels/:channelId", async (req, res) => {
+  app.delete("/api/pyrogram/channels/:channelId", requireAdmin, async (req, res) => {
     try {
-      const telegramId = req.body?.telegramId ?? req.query?.telegramId;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-
-      const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Нет прав администратора" });
-
       const channelId = decodeURIComponent(req.params.channelId);
       await storage.deleteChannel(channelId);
       res.json({ ok: true });
@@ -751,14 +714,9 @@ export async function registerRoutes(
     }
   });
 
-  app.patch("/api/pyrogram/channels/:channelId", async (req, res) => {
+  app.patch("/api/pyrogram/channels/:channelId", requireAdmin, async (req, res) => {
     try {
-      const { telegramId, isActive } = req.body;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-
-      const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Нет прав администратора" });
-
+      const { isActive } = req.body;
       const channelId = decodeURIComponent(req.params.channelId);
       const result = await storage.updateChannel(channelId, { isActive: Boolean(isActive) });
       if (!result) {
@@ -771,14 +729,9 @@ export async function registerRoutes(
     }
   });
 
-  app.post("/api/vacancies", async (req, res) => {
+  app.post("/api/vacancies", requireAdmin, async (req: AuthedRequest, res) => {
     try {
-      const { telegramId, title, company, salary, category, experience, location, description, requirements, contactEmail, contactTelegram, isRemote, isPremium } = req.body;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-
-      const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Admin access required" });
-
+      const { title, company, salary, category, experience, location, description, requirements, contactEmail, contactTelegram, isRemote, isPremium } = req.body;
       if (!title || !company || !category || !location) {
         return res.status(400).json({ error: "title, company, category, location required" });
       }
@@ -802,7 +755,7 @@ export async function registerRoutes(
         sourceMessageId: null,
       });
 
-      console.log(`[Admin] Vacancy created by ${user.username}: "${title}" (#${vacancy.id})`);
+      console.log(`[Admin] Vacancy created by ${req.dbUser?.username || req.tgUser?.id}: "${title}" (#${vacancy.id})`);
       res.json(vacancy);
     } catch (e) {
       console.error("[API] Create vacancy error:", e);
@@ -810,12 +763,8 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/admin/bot-balance", async (req, res) => {
+  app.get("/api/admin/bot-balance", requireAdmin, async (_req, res) => {
     try {
-      const { telegramId } = req.query;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-      const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Admin access required" });
       const balance = await getBotStarBalance();
       res.json(balance);
     } catch (e) {
@@ -823,12 +772,8 @@ export async function registerRoutes(
     }
   });
 
-  app.get("/api/admin/stars-revenue", async (req, res) => {
+  app.get("/api/admin/stars-revenue", requireAdmin, async (_req, res) => {
     try {
-      const { telegramId } = req.query;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-      const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Admin access required" });
       const revenue = await storage.getStarsRevenue();
       res.json(revenue);
     } catch (e) {
@@ -840,16 +785,11 @@ export async function registerRoutes(
     res.json({ enabled: isMaintenanceEnabled(), message: MAINTENANCE_MESSAGE });
   });
 
-  app.post("/api/maintenance", async (req, res) => {
+  app.post("/api/maintenance", requireAdmin, async (req: AuthedRequest, res) => {
     try {
-      const { telegramId, enabled } = req.body;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
-
-      const user = await storage.getUserByTelegramId(String(telegramId));
-      if (!user?.isAdmin) return res.status(403).json({ error: "Admin access required" });
-
+      const { enabled } = req.body;
       toggleMaintenance(Boolean(enabled));
-      console.log(`[Maintenance] ${enabled ? "ENABLED" : "DISABLED"} by ${user.username || telegramId}`);
+      console.log(`[Maintenance] ${enabled ? "ENABLED" : "DISABLED"} by ${req.dbUser?.username || req.tgUser?.id}`);
       res.json({ enabled: isMaintenanceEnabled(), message: MAINTENANCE_MESSAGE });
     } catch (e) {
       res.status(500).json({ error: "Failed to toggle maintenance" });
@@ -860,20 +800,18 @@ export async function registerRoutes(
   const AI_RATE_LIMIT = 20;
   const AI_RATE_WINDOW_MS = 60 * 60 * 1000;
 
-  app.post("/api/ai/chat", async (req, res) => {
+  app.post("/api/ai/chat", requireTelegramAuth, async (req: AuthedRequest, res) => {
     try {
-      const { telegramId, messages } = req.body;
-      if (!telegramId) return res.status(400).json({ error: "telegramId required" });
+      const { messages } = req.body;
       if (!messages || !Array.isArray(messages) || messages.length === 0) {
         return res.status(400).json({ error: "messages required" });
       }
 
-      const user = await storage.getUserByTelegramId(String(telegramId));
+      const telegramId = req.tgUser!.id;
+      const user = req.dbUser ?? await storage.getUserByTelegramId(telegramId);
       if (!user) return res.status(404).json({ error: "User not found" });
 
-      const ADMIN_TELEGRAM_IDS = ["7085470065"];
-      const isAdmin = ADMIN_TELEGRAM_IDS.includes(String(telegramId)) || user.isAdmin;
-      const hasProAccess = isAdmin || (
+      const hasProAccess = user.isAdmin || (
         user.planId === "pro" &&
         user.planExpiresAt &&
         new Date(user.planExpiresAt) > new Date()
