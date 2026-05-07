@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Bot, Send, Sparkles, Lock, Trash2, ArrowRight, Loader2 } from "lucide-react";
+import { apiRequest } from "@/lib/queryClient";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -53,37 +54,33 @@ export default function AIAssistant() {
     }
 
     try {
-      const res = await fetch("/api/ai/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          telegramId: dbUser.telegramId,
-          messages: newMessages,
-        }),
+      const res = await apiRequest("POST", "/api/ai/chat", {
+        messages: newMessages,
       });
-
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({ error: "Ошибка сервера" }));
-        if (res.status === 403) {
-          setMessages(prev => [...prev, {
-            role: "assistant",
-            content: "Доступ к ИИ-ассистенту требует активной подписки Про. Перейдите на страницу тарифов для оформления."
-          }]);
-          setIsLoading(false);
-          return;
-        }
-        throw new Error(err.error || "Ошибка");
-      }
 
       const data = await res.json();
       let aiContent = data.message || "Не удалось получить ответ.";
       aiContent = aiContent.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
       setMessages(prev => [...prev, { role: "assistant", content: aiContent }]);
     } catch (e: any) {
-      setMessages(prev => [...prev, {
-        role: "assistant",
-        content: `Произошла ошибка: ${e.message}. Попробуйте ещё раз.`
-      }]);
+      const msg = String(e.message || "");
+      if (msg.startsWith("403:")) {
+        setMessages(prev => [...prev, {
+          role: "assistant",
+          content: "Доступ к ИИ-ассистенту требует активной подписки Про. Перейдите на страницу тарифов для оформления."
+        }]);
+      } else if (msg.startsWith("429:")) {
+        const match = msg.match(/через (\d+ мин\.?)/);
+        setMessages(prev => [...prev, {
+          role: "assistant",
+          content: match ? `Лимит запросов исчерпан. Попробуйте ${match[1]}` : "Слишком много запросов. Попробуйте позже."
+        }]);
+      } else {
+        setMessages(prev => [...prev, {
+          role: "assistant",
+          content: "Произошла ошибка при обращении к ИИ. Попробуйте ещё раз."
+        }]);
+      }
     } finally {
       setIsLoading(false);
     }
