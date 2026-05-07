@@ -846,42 +846,42 @@ export async function registerRoutes(
         return res.status(500).json({ error: "AI service not configured" });
       }
 
-      // Extract last user message for vacancy search
       const lastUserMsg = [...messages].reverse().find((m: any) => m.role === "user");
       const lastUserText = lastUserMsg ? String(lastUserMsg.content) : "";
 
-      // Detect if user is asking about vacancies
       const vacancyKeywords = ["вакансии", "вакансию", "вакансия", "работа", "работу", "работе", "работы", "найди", "покажи", "ищу", "подбери", "предложи", "есть ли", "vacancy", "job", "джуниор", "junior", "senior", "разработчик", "менеджер", "дизайнер", "маркетолог", "программист", "аналитик", "smm", "удалённо", "remote", "оффер"];
       const isVacancyQuery = vacancyKeywords.some(kw => lastUserText.toLowerCase().includes(kw));
 
       let vacancyContext = "";
       if (isVacancyQuery) {
         try {
-          // Extract search keyword from the user's message (first meaningful words)
-          const searchWords = lastUserText.replace(/[^\w\sа-яёА-ЯЁ]/gi, " ").split(/\s+/).filter(w => w.length > 3 && !["мне", "меня", "нужны", "нужно", "нужна", "дай", "хочу", "этот", "этом", "этой", "этого", "боте", "этом", "буду"].includes(w.toLowerCase())).slice(0, 3).join(" ");
+          const allVacancies = await storage.getVacancies({ limit: 1000 });
+          const searchWords = lastUserText
+            .replace(/[^\w\sа-яёА-ЯЁ]/gi, " ")
+            .split(/\s+/)
+            .filter(w => w.length > 3 && !["мне", "меня", "нужны", "нужно", "нужна", "дай", "хочу", "этот", "этом", "этой", "этого", "боте", "буду"].includes(w.toLowerCase()))
+            .slice(0, 3)
+            .join(" ");
 
-          const [searchResults, recentResults] = await Promise.all([
-            searchWords ? storage.getVacancies({ search: searchWords, limit: 8 }) : Promise.resolve([]),
-            storage.getVacancies({ limit: 10 }),
-          ]);
+          const filteredVacancies = searchWords
+            ? allVacancies.filter(v =>
+                `${v.title} ${v.company} ${v.location} ${v.description} ${v.requirements}`
+                  .toLowerCase()
+                  .includes(searchWords.toLowerCase())
+              )
+            : allVacancies;
 
-          // Merge and deduplicate
-          const seen = new Set<number>();
-          const allVacancies = [...searchResults, ...recentResults].filter(v => {
-            if (seen.has(v.id)) return false;
-            seen.add(v.id);
-            return true;
-          }).slice(0, 12);
+          const vacanciesForContext = filteredVacancies.slice(0, 20);
 
-          if (allVacancies.length > 0) {
-            const formatted = allVacancies.map((v, i) => {
+          if (vacanciesForContext.length > 0) {
+            const formatted = vacanciesForContext.map((v, i) => {
               const salary = v.salary || "не указана";
               const location = v.isRemote ? "Удалённо" : (v.location || "не указано");
               const contact = v.contactTelegram ? `Контакт: ${v.contactTelegram}` : (v.contactEmail ? `Email: ${v.contactEmail}` : "");
               return `${i + 1}. **${v.title}**\n   Компания: ${v.company || "не указана"} | Локация: ${location} | Зарплата: ${salary}\n   ${v.description ? v.description.slice(0, 200) + (v.description.length > 200 ? "..." : "") : ""}\n   ${contact}`;
             }).join("\n\n");
 
-            vacancyContext = `\n\n📋 АКТУАЛЬНЫЕ ВАКАНСИИ В БАЗЕ VACABOT (всего найдено: ${allVacancies.length}):\n\n${formatted}\n\nИспользуй эти вакансии в своих ответах когда пользователь спрашивает о работе. Называй конкретные вакансии из списка выше.`;
+            vacancyContext = `\n\n📋 ВАКАНСИИ ИЗ БАЗЫ VACABOT (всего в базе: ${allVacancies.length}, найдено по запросу: ${vacanciesForContext.length}):\n\n${formatted}\n\nИспользуй только эти вакансии и подбирай ответы по всей базе, а не только по последним записям. Если пользователь ищет работу — сначала ориентируйся на совпадения в этой базе.`;
           }
         } catch (err) {
           console.error("[AI] Failed to fetch vacancies for context:", err);
