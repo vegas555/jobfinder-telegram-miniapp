@@ -103,7 +103,7 @@ export default function VacancyDetail() {
 
   return (
     <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 pb-32">
-      <div className="bg-white dark:bg-zinc-900 sticky top-0 z-30 border-b border-zinc-100 dark:border-zinc-800 px-4 pt-10 pb-3">
+      <div className="bg-white dark:bg-zinc-900 sticky top-14 z-30 border-b border-zinc-100 dark:border-zinc-800 px-4 py-3">
         <div className="flex items-center justify-between">
           <button
             onClick={() => navigate(backPath)}
