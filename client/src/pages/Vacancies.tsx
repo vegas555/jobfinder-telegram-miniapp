@@ -1,6 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
+
+const SCROLL_KEY = "vacancies:scroll";
+const FILTERS_KEY = "vacancies:filters";
 import { Search, SlidersHorizontal, X, Wifi, ChevronDown, RefreshCw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -16,23 +19,41 @@ interface VacanciesResponse {
 
 export default function Vacancies() {
   const [, navigate] = useLocation();
-  const [locationHref] = useLocation();
 
-  const params = new URLSearchParams(locationHref.includes("?") ? locationHref.split("?")[1] : "");
-  const initialCategory = params.get("category") || "all";
-  const initialSearch = params.get("search") || "";
-  const initialRemote = params.get("isRemote") === "true";
+  const urlParams = typeof window !== "undefined"
+    ? new URLSearchParams(window.location.search)
+    : new URLSearchParams();
+  let stored: { category?: string; search?: string; isRemote?: boolean } = {};
+  if (typeof window !== "undefined") {
+    try { stored = JSON.parse(sessionStorage.getItem(FILTERS_KEY) || "{}"); } catch {}
+  }
+  const initialCategory = urlParams.get("category") || stored.category || "all";
+  const initialSearch = urlParams.get("search") ?? stored.search ?? "";
+  const initialRemote = urlParams.has("isRemote")
+    ? urlParams.get("isRemote") === "true"
+    : !!stored.isRemote;
 
   const [search, setSearch] = useState(initialSearch);
   const [debouncedSearch, setDebouncedSearch] = useState(initialSearch);
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [isRemote, setIsRemote] = useState(initialRemote);
   const [showCategories, setShowCategories] = useState(false);
+  const didRestoreScrollRef = useRef(false);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 400);
     return () => clearTimeout(t);
   }, [search]);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(FILTERS_KEY, JSON.stringify({
+        category: selectedCategory,
+        search: debouncedSearch,
+        isRemote,
+      }));
+    } catch {}
+  }, [selectedCategory, debouncedSearch, isRemote]);
 
   const queryString = new URLSearchParams({
     ...(selectedCategory !== "all" ? { category: selectedCategory } : {}),
@@ -53,6 +74,25 @@ export default function Vacancies() {
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     ...(isRemote ? { isRemote: "true" } : {}),
   }).toString();
+
+  useEffect(() => {
+    if (didRestoreScrollRef.current) return;
+    if (isLoading) return;
+    if (vacancies.length === 0) return;
+    const saved = sessionStorage.getItem(SCROLL_KEY);
+    if (saved) {
+      const y = parseInt(saved, 10);
+      if (!Number.isNaN(y)) {
+        requestAnimationFrame(() => window.scrollTo(0, y));
+      }
+    }
+    didRestoreScrollRef.current = true;
+  }, [isLoading, vacancies.length]);
+
+  const handleVacancyClick = (id: string) => {
+    try { sessionStorage.setItem(SCROLL_KEY, String(window.scrollY)); } catch {}
+    navigate(`/vacancy/${id}${currentSearchParams ? `?${currentSearchParams}` : ""}`);
+  };
 
   const activeFilters = [
     selectedCategory !== "all" && CATEGORIES.find(c => c.id === selectedCategory)?.label,
@@ -124,7 +164,7 @@ export default function Vacancies() {
 
             {activeFilters.length > 0 && (
               <button
-                onClick={() => { setSelectedCategory("all"); setIsRemote(false); setSearch(""); setDebouncedSearch(""); }}
+                onClick={() => { setSelectedCategory("all"); setIsRemote(false); setSearch(""); setDebouncedSearch(""); try { sessionStorage.removeItem(SCROLL_KEY); } catch {} }}
                 className="flex items-center gap-1 px-3 h-8 rounded-full text-xs font-medium bg-zinc-100 dark:bg-zinc-800 text-zinc-500 border border-zinc-200 dark:border-zinc-700 flex-shrink-0"
                 data-testid="btn-clear-filters"
               >
@@ -204,7 +244,7 @@ export default function Vacancies() {
               Попробуйте изменить фильтры или поисковый запрос
             </p>
             <Button
-              onClick={() => { setSelectedCategory("all"); setIsRemote(false); setSearch(""); setDebouncedSearch(""); }}
+              onClick={() => { setSelectedCategory("all"); setIsRemote(false); setSearch(""); setDebouncedSearch(""); try { sessionStorage.removeItem(SCROLL_KEY); } catch {} }}
               variant="outline"
               className="mt-4 text-sm"
               data-testid="btn-reset-filters"
@@ -218,7 +258,7 @@ export default function Vacancies() {
               <VacancyCard
                 key={v.id}
                 vacancy={v}
-                onClick={() => navigate(`/vacancy/${v.id}${currentSearchParams ? `?${currentSearchParams}` : ""}`)}
+                onClick={() => handleVacancyClick(v.id)}
               />
             ))}
           </div>
