@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTelegramContext } from "@/lib/telegram-context";
+import { isAdminTelegramUser } from "@/lib/telegram-context";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { CATEGORIES } from "@shared/schema";
 import type { Vacancy } from "@shared/schema";
@@ -47,7 +48,7 @@ export default function VacancyDetail() {
   const isSaved = savedData?.isSaved ?? false;
 
   // userHasValidSubscription: user has basic or pro plan that hasn't expired
-  const userHasValidSubscription = dbUser && (dbUser.planId === "basic" || dbUser.planId === "pro") && 
+  const userHasValidSubscription = isAdminTelegramUser(tgUser, dbUser) || (dbUser && (dbUser.planId === "basic" || dbUser.planId === "pro")) && 
     dbUser.planExpiresAt && new Date(dbUser.planExpiresAt) > new Date();
 
   // hasContacts: the vacancy has contact info in the DB (server tells us this)

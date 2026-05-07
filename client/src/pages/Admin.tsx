@@ -14,6 +14,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { apiRequest } from "@/lib/queryClient";
 import { CATEGORIES } from "@shared/schema";
+import { isAdminTelegramUser } from "@/lib/telegram-context";
 
 const vacancySchema = z.object({
   title: z.string().min(3, "Title required"),
@@ -75,7 +76,7 @@ export default function Admin() {
     },
   });
 
-  if (!dbUser?.isAdmin) {
+  if (!isAdminTelegramUser(undefined, dbUser)) {
     return (
       <div className="p-6 text-center">
         <p className="text-red-500 font-semibold">❌ Доступ запрещён</p>

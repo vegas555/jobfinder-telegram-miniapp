@@ -5,6 +5,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { TelegramProvider, useTelegramContext } from "@/lib/telegram-context";
+import { isAdminTelegramUser } from "@/lib/telegram-context";
 import { Header } from "@/components/Header";
 import { BottomNav } from "@/components/BottomNav";
 import Home from "@/pages/Home";
@@ -44,7 +45,7 @@ function Router() {
     staleTime: 60000,
   });
 
-  const isAdmin = dbUser?.isAdmin === true;
+  const isAdmin = isAdminTelegramUser(undefined, dbUser);
   const maintenanceActive = maintenance?.enabled && !isAdmin;
 
   if (maintenanceActive) {

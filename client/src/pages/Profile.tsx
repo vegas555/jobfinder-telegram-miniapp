@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useTelegramContext } from "@/lib/telegram-context";
+import { isAdminTelegramUser } from "@/lib/telegram-context";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { PLANS } from "@shared/schema";
@@ -30,7 +31,7 @@ export default function Profile() {
   const { toast } = useToast();
 
   const telegramId = tgUser?.id;
-  const isAdmin = dbUser?.isAdmin === true;
+  const isAdmin = isAdminTelegramUser(tgUser, dbUser);
 
   const [newChannelId, setNewChannelId] = useState("");
   const [newChannelName, setNewChannelName] = useState("");
@@ -333,7 +334,7 @@ export default function Profile() {
 
   const planId = (dbUser?.planId || "free") as keyof typeof PLANS;
   const plan = PLANS[planId];
-  const gradientClass = planColors[planId];
+  const gradientClass = planColors[planId === "pro_weekly" ? "pro" : planId];
   const planExpiry = dbUser?.planExpiresAt
     ? new Date(dbUser.planExpiresAt).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })
     : null;

@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { VacancyCard } from "@/components/VacancyCard";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useTelegramContext } from "@/lib/telegram-context";
+import { isAdminTelegramUser } from "@/lib/telegram-context";
 import type { Vacancy } from "@shared/schema";
 
 export default function Saved() {
@@ -18,7 +19,7 @@ export default function Saved() {
     enabled: !!telegramId,
   });
 
-  const hasPro = dbUser && dbUser.planId === "pro";
+  const hasPro = isAdminTelegramUser(tgUser, dbUser) || (dbUser && dbUser.planId === "pro");
 
   return (
     <div className="min-h-screen bg-zinc-50 dark:bg-zinc-950 pb-24">

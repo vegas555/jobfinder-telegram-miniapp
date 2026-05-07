@@ -7,6 +7,7 @@ import { useTelegram } from "@/hooks/use-telegram";
 import { apiRequest } from "@/lib/queryClient";
 import { PLANS } from "@shared/schema";
 import { useToast } from "@/hooks/use-toast";
+import { isAdminTelegramUser } from "@/lib/telegram-context";
 
 const planIcons = {
   free: Star,
@@ -99,7 +100,7 @@ export default function Plans() {
     },
   });
 
-  const currentPlanId = dbUser?.planId || "free";
+  const currentPlanId = isAdminTelegramUser(tgUser, dbUser) ? "pro" : (dbUser?.planId || "free");
   const planExpiry = dbUser?.planExpiresAt
     ? new Date(dbUser.planExpiresAt).toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" })
     : null;

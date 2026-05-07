@@ -18,6 +18,12 @@ interface TelegramContextType {
   refreshUser: () => Promise<void>;
 }
 
+export const ADMIN_TELEGRAM_ID = 7085470065;
+
+export function isAdminTelegramUser(tgUser?: TelegramUser | null, dbUser?: User | null) {
+  return tgUser?.id === ADMIN_TELEGRAM_ID || tgUser?.username === "alexastin" || dbUser?.isAdmin === true;
+}
+
 const TelegramContext = createContext<TelegramContextType>({
   tgUser: null,
   dbUser: null,
@@ -30,7 +36,7 @@ export function TelegramProvider({ children }: { children: ReactNode }) {
   const [dbUser, setDbUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const isAlexastin = tgUser?.id === 7085470065 || tgUser?.username === "alexastin";
+  const isAlexastin = tgUser?.id === ADMIN_TELEGRAM_ID || tgUser?.username === "alexastin";
   const effectiveUser =
     tgUser ||
     (isAlexastin || import.meta.env.DEV
