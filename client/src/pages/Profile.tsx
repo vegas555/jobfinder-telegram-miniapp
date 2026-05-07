@@ -62,14 +62,14 @@ export default function Profile() {
 
   const { data: starsRevenue } = useQuery<{ today: number; week: number; month: number; allTime: number; totalTransactions: number }>({
     queryKey: ["/api/admin/stars-revenue", telegramId],
-    queryFn: () => fetch(`/api/admin/stars-revenue?telegramId=${telegramId}`).then(r => r.json()),
+    queryFn: async () => (await apiRequest("GET", `/api/admin/stars-revenue?telegramId=${telegramId}`)).json(),
     enabled: isAdmin && !!telegramId,
     refetchInterval: 60000,
   });
 
   const { data: botBalance, refetch: refetchBalance, isRefetching: isRefetchingBalance } = useQuery<{ balance: number; transactions: number }>({
     queryKey: ["/api/admin/bot-balance", telegramId],
-    queryFn: () => fetch(`/api/admin/bot-balance?telegramId=${telegramId}`).then(r => r.json()),
+    queryFn: async () => (await apiRequest("GET", `/api/admin/bot-balance?telegramId=${telegramId}`)).json(),
     enabled: isAdmin && !!telegramId,
   });
 
@@ -96,7 +96,7 @@ export default function Profile() {
     }>;
   }>({
     queryKey: ["/api/admin/subscribers", telegramId],
-    queryFn: () => fetch(`/api/admin/subscribers?telegramId=${telegramId}`).then(r => r.json()),
+    queryFn: async () => (await apiRequest("GET", `/api/admin/subscribers?telegramId=${telegramId}`)).json(),
     enabled: isAdmin && !!telegramId,
     refetchInterval: 60000,
   });
@@ -106,7 +106,7 @@ export default function Profile() {
     channels: Channel[];
   }>({
     queryKey: ["/api/pyrogram/status"],
-    queryFn: () => fetch(`/api/pyrogram/status?telegramId=${telegramId}`).then(r => r.json()),
+    queryFn: async () => (await apiRequest("GET", `/api/pyrogram/status?telegramId=${telegramId}`)).json(),
     enabled: isAdmin && !!telegramId,
     refetchInterval: 60000,
     staleTime: 30000,
