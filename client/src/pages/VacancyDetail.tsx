@@ -33,7 +33,7 @@ export default function VacancyDetail() {
   const { data: vacancy, isLoading } = useQuery<Vacancy | null>({
     queryKey: [`/api/vacancies/${params.id}`, telegramId],
     queryFn: async () => {
-      const res = await fetch(`/api/vacancies/${params.id}?telegramId=${telegramId || ""}`);
+      const res = await apiRequest("GET", `/api/vacancies/${params.id}?telegramId=${telegramId || ""}`);
       if (!res.ok) return null;
       return res.json();
     },
@@ -41,20 +41,21 @@ export default function VacancyDetail() {
   });
   const { data: savedData } = useQuery<{ isSaved: boolean }>({
     queryKey: [`/api/users/${telegramId}/saved/${params.id}`],
-    queryFn: () => fetch(`/api/users/${telegramId}/saved/${params.id}`).then(r => r.json()),
+    queryFn: async () => (await apiRequest("GET", `/api/users/${telegramId}/saved/${params.id}`)).json(),
     enabled: !!telegramId && !!params.id,
   });
 
   const isSaved = savedData?.isSaved ?? false;
 
-  // userHasValidSubscription: user has basic or pro plan that hasn't expired
-  const userHasValidSubscription = isAdminTelegramUser(tgUser, dbUser) || (dbUser && (dbUser.planId === "basic" || dbUser.planId === "pro")) && 
-    dbUser.planExpiresAt && new Date(dbUser.planExpiresAt) > new Date();
+  const isAdmin = isAdminTelegramUser(tgUser, dbUser);
+  const hasValidPaidPlan = !!(dbUser && (dbUser.planId === "basic" || dbUser.planId === "pro") &&
+    dbUser.planExpiresAt && new Date(dbUser.planExpiresAt) > new Date());
+  const userHasValidSubscription = isAdmin || hasValidPaidPlan;
 
   // hasContacts: the vacancy has contact info in the DB (server tells us this)
   // hasAccess: user can actually see those contacts (has valid subscription)
   const hasContacts = !!(vacancy as any)?.hasContacts;
-  const hasAccess = hasContacts && userHasValidSubscription && !!(vacancy?.contactEmail || vacancy?.contactTelegram);
+  const hasAccess = userHasValidSubscription && hasContacts && !!(vacancy?.contactEmail || vacancy?.contactTelegram);
 
   const saveMutation = useMutation({
     mutationFn: () => isSaved
