@@ -95,7 +95,7 @@ export default function Home() {
               </div>
             </div>
             <div className="flex items-center gap-1.5 text-blue-100 text-xs">
-              <span>🔍 поиск по более 15 каналам с постепенным добавлением новых</span>
+              <span>🔍 поиск по более 27 каналам с постепенным добавлением новых</span>
             </div>
           </div>
         </div>
